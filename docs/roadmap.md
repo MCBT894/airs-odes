@@ -24,4 +24,4 @@
 
 ## 发行流程
 
-CI 验证测试和前端构建。`Desktop packages` 工作流支持手动打包，推送版本与 `package.json` 相符的 `v*` 标签时，在三种操作系统全部打包成功后发布 GitHub 预发行版及 SHA-256 校验文件。首批矩阵是 macOS Apple Silicon、Windows x64 和 Linux x64。正式自动更新需要签名凭据和两版真实签名包完成升级验证。
+CI 验证测试和前端构建。推送版本与 `package.json` 相符的 `v*` 标签时，`Desktop packages` 工作流会在三种操作系统全部打包成功后发布 GitHub 预发行版及 SHA-256 校验文件。也可在主分支手动运行工作流，填写已有的版本标签，从该标签重新打包和发布。标签留空时，仅在 Actions 中保存构建产物。首批矩阵是 macOS Apple Silicon、Windows x64 和 Linux x64。正式自动更新需要签名凭据和两版真实签名包完成升级验证。

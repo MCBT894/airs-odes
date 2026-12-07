@@ -37,6 +37,7 @@
     "files": ["dist/**/*", "desktop/**/*", "LICENSE"],
     "mac": { "category": "public.app-category.productivity", "target": ["dmg", "zip"], "identity": "-" },
     "win": { "target": "nsis" },
-    "linux": { "category": "Office", "target": "AppImage" }
+    "linux": { "category": "Office", "target": "AppImage", "executableName": "airs-odes" },
+    "toolsets": { "appimage": "1.0.3" }
   }
 }
