@@ -321,7 +321,7 @@ ui.marks.onpointerdown = (event) => {
   ui.marks.append(preview);
   gesture = { from, preview, pointerId: event.pointerId };
 };
-ui.marks.onpointermove = (event) => {
+document.addEventListener('pointermove', (event) => {
   if (gesture?.pointerId !== event.pointerId) return;
   const [x, y] = localPoint(event);
   const [left, top] = gesture.from;
@@ -329,8 +329,8 @@ ui.marks.onpointermove = (event) => {
     left: Math.min(left, x) + 'px', top: Math.min(top, y) + 'px',
     width: Math.abs(left - x) + 'px', height: Math.abs(top - y) + 'px',
   });
-};
-ui.marks.onpointerup = (event) => {
+});
+document.addEventListener('pointerup', (event) => {
   if (gesture?.pointerId !== event.pointerId) return;
   const [x, y] = localPoint(event);
   const [left, top] = gesture.from;
@@ -338,9 +338,11 @@ ui.marks.onpointerup = (event) => {
   if (Math.abs(left - x) >= 4 && Math.abs(top - y) >= 4) {
     addMark('highlight', pdfRect(viewport, [left, top], [x, y]));
   }
-};
-ui.marks.onlostpointercapture = cancelGesture;
-ui.marks.onpointercancel = cancelGesture;
+});
+document.addEventListener('pointercancel', (event) => {
+  if (gesture?.pointerId === event.pointerId) cancelGesture();
+});
+window.addEventListener('blur', cancelGesture);
 
 function download(data, type, filename) {
   const url = URL.createObjectURL(new Blob([data], { type }));
