@@ -1,0 +1,8 @@
+.DS_Store
+node_modules/
+.pnpm-store/
+public/vendor/
+dist/
+release/
+*.log
+.env*

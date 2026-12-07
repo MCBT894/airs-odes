@@ -1,0 +1,42 @@
+{
+  "name": "airs-odes",
+  "version": "0.1.0",
+  "description": "风雅颂 · Airs & Odes, a local-first PDF reader",
+  "author": "MCBT894",
+  "license": "MIT",
+  "repository": "https://github.com/MCBT894/airs-odes",
+  "type": "module",
+  "main": "desktop/main.cjs",
+  "private": true,
+  "packageManager": "pnpm@11.25.0",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "dev": "node scripts/assets.mjs && vite --host 127.0.0.1",
+    "build": "node scripts/assets.mjs && vite build",
+    "start": "pnpm build && electron .",
+    "test": "node --test",
+    "package": "pnpm build && electron-builder --publish never",
+    "preview": "vite preview --host 127.0.0.1"
+  },
+  "devDependencies": {
+    "@tesseract.js-data/chi_sim": "1.0.0",
+    "@tesseract.js-data/eng": "1.0.0",
+    "electron": "45.6.1",
+    "electron-builder": "26.18.0",
+    "pdf-lib": "1.17.1",
+    "pdfjs-dist": "6.5.438",
+    "tesseract.js": "6.0.1",
+    "tesseract.js-core": "6.1.2",
+    "vite": "8.4.1"
+  },
+  "build": {
+    "appId": "io.github.mcbt894.airsodes",
+    "productName": "Airs & Odes",
+    "artifactName": "airs-odes-${version}-${os}-${arch}.${ext}",
+    "directories": { "output": "release" },
+    "files": ["dist/**/*", "desktop/**/*", "LICENSE"],
+    "mac": { "category": "public.app-category.productivity", "target": ["dmg", "zip"], "identity": "-" },
+    "win": { "target": "nsis" },
+    "linux": { "category": "Office", "target": "AppImage" }
+  }
+}

@@ -1,0 +1,96 @@
+const { app, BrowserWindow, dialog, ipcMain, net, protocol, shell } = require('electron');
+const { writeFile } = require('node:fs/promises');
+const { join, resolve, sep } = require('node:path');
+const { pathToFileURL } = require('node:url');
+
+const root = resolve(__dirname, '../dist');
+const entryUrl = 'airs://reader/index.html';
+const releases = 'https://github.com/MCBT894/airs-odes/releases';
+app.setName('风雅颂');
+
+protocol.registerSchemesAsPrivileged([{
+  scheme: 'airs',
+  privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true },
+}]);
+
+function createWindow() {
+  const window = new BrowserWindow({
+    width: 1320,
+    height: 900,
+    minWidth: 720,
+    minHeight: 540,
+    backgroundColor: '#f5f2eb',
+    webPreferences: {
+      preload: join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+    },
+  });
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  window.webContents.on('will-navigate', (event) => event.preventDefault());
+  window.webContents.on('will-attach-webview', (event) => event.preventDefault());
+  window.webContents.on('will-prevent-unload', (event) => {
+    const choice = dialog.showMessageBoxSync(window, {
+      type: 'question',
+      message: '关闭前还有未导出的改动。',
+      buttons: ['继续阅读', '关闭文档'],
+      defaultId: 0,
+      cancelId: 0,
+    });
+    if (choice === 1) event.preventDefault();
+  });
+  window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+  void window.loadURL(entryUrl);
+}
+
+function assertReader(event) {
+  if (event.senderFrame?.url !== entryUrl || event.senderFrame.parent) {
+    throw new Error('Untrusted window');
+  }
+}
+
+ipcMain.handle('airs:releases', (event) => {
+  assertReader(event);
+  return shell.openExternal(releases);
+});
+
+ipcMain.handle('airs:export', async (event, name, bytes, extension) => {
+  assertReader(event);
+  if (!['pdf', 'txt'].includes(extension) || typeof name !== 'string' ||
+      /[\\/\u0000-\u001f]/.test(name) || !ArrayBuffer.isView(bytes) ||
+      bytes.byteLength === 0 || bytes.byteLength > 512 * 1024 * 1024) {
+    throw new Error('无效的导出文件');
+  }
+  const { canceled, filePath } = await dialog.showSaveDialog(BrowserWindow.fromWebContents(event.sender), {
+    defaultPath: name,
+    filters: [{ name: extension === 'pdf' ? 'PDF' : '纯文本', extensions: [extension] }],
+  });
+  if (canceled) return false;
+  await writeFile(filePath, bytes, { flag: 'wx' }).catch((error) => {
+    if (error.code === 'EEXIST') throw new Error('文件已存在，请使用新文件名，以保留原文件。');
+    throw error;
+  });
+  return true;
+});
+
+app.whenReady().then(() => {
+  protocol.handle('airs', (request) => {
+    const url = new URL(request.url);
+    if (url.hostname !== 'reader' || request.method !== 'GET') return new Response(null, { status: 404 });
+    try {
+      const path = resolve(root, '.' + decodeURIComponent(url.pathname));
+      if (!path.startsWith(root + sep)) return new Response(null, { status: 404 });
+      return net.fetch(pathToFileURL(path).href);
+    } catch {
+      return new Response(null, { status: 400 });
+    }
+  });
+  createWindow();
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  });
+});
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit();
+});

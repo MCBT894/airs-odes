@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' blob:; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="theme-color" content="#f6f3eb">
+  <title>风雅颂 · Airs &amp; Odes</title>
+  <script type="module" src="/src/main.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="seal" aria-hidden="true">風</span><div><strong>风雅颂</strong><small>AIRS &amp; ODES</small></div></div>
+    <div class="titleblock"><span id="filename">PDF 工作台</span><span id="dirty" hidden>未保存</span></div>
+    <div class="file-actions">
+      <button id="releases" type="button" class="quiet">版本与下载</button>
+      <button data-open type="button">打开 PDF</button>
+      <button id="save" type="button" class="primary" data-doc>导出副本</button>
+    </div>
+  </header>
+  <div class="toolbar" aria-label="阅读器工具">
+    <div class="tool-group" aria-label="阅读模式">
+      <button data-mode="read" data-doc type="button" aria-pressed="true">阅读</button>
+      <button data-mode="highlight" data-doc type="button" aria-pressed="false">区域高亮</button>
+      <button data-mode="note" data-doc type="button" aria-pressed="false">便签</button>
+    </div>
+    <div class="tool-group" aria-label="页面操作">
+      <button id="rotate" data-doc type="button" title="顺时针旋转当前页">旋转</button>
+      <button id="move-up" data-doc type="button">前移一页</button>
+      <button id="move-down" data-doc type="button">后移一页</button>
+    </div>
+    <div class="tool-group zoom" aria-label="缩放">
+      <button id="zoom-out" data-doc type="button" aria-label="缩小">−</button>
+      <button id="fit" data-doc type="button">适合页面</button>
+      <button id="zoom-in" data-doc type="button" aria-label="放大">＋</button>
+    </div>
+  </div>
+  <div class="workbench">
+    <aside class="shelf" aria-label="页面导航">
+      <h2>页面 <span id="page-count">0</span></h2>
+      <div id="pages" class="pages"></div>
+    </aside>
+    <main id="stage" class="stage">
+      <section id="welcome" class="welcome" aria-label="打开文档">
+        <div class="paper-stack" aria-hidden="true"><div class="sheet"><span>風</span><i></i><i></i><i></i></div></div>
+        <h1>风雅颂</h1>
+        <p>拖入一份 PDF，开始阅读、批注或识别文字。</p>
+        <button data-open type="button" class="primary">选择 PDF</button>
+      </section>
+      <section id="document" class="document" aria-label="当前 PDF 页面" hidden>
+        <div id="paper" class="paper"><div id="marks" class="marks"></div></div>
+      </section>
+    </main>
+    <aside class="inspector" aria-label="文档工具">
+      <section>
+        <h2>批注</h2>
+        <div id="notes" class="notes"><p>打开 PDF 后查看本页批注。</p></div>
+      </section>
+      <section>
+        <h2>文字识别 <span>OCR</span></h2>
+        <label for="language">识别语言</label>
+        <select id="language" data-doc>
+          <option value="chi_sim+eng">简体中文 + English</option>
+          <option value="chi_sim">简体中文</option>
+          <option value="eng">English</option>
+        </select>
+        <button id="recognize" type="button" data-doc>识别当前页</button>
+        <label for="ocr-result" id="ocr-label" hidden>识别结果</label>
+        <textarea id="ocr-result" rows="7" hidden></textarea>
+        <button id="export-text" type="button" hidden>导出文字</button>
+      </section>
+    </aside>
+  </div>
+  <footer>
+    <span id="status" role="status" aria-live="polite">等待读取文档</span>
+    <div class="page-controls">
+      <button id="previous" type="button" data-doc aria-label="上一页">‹</button>
+      <span id="page-number">— / —</span>
+      <button id="next" type="button" data-doc aria-label="下一页">›</button>
+    </div>
+  </footer>
+  <input id="file" type="file" accept=".pdf,application/pdf" hidden>
+  <dialog id="note-dialog">
+    <form method="dialog">
+      <h2>添加便签</h2>
+      <label for="note-text">便签内容</label>
+      <textarea id="note-text" rows="4" maxlength="4000" required autofocus></textarea>
+      <div class="dialog-actions">
+        <button value="cancel" formnovalidate>取消</button>
+        <button value="save" class="primary">添加</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

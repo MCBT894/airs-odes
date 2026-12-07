@@ -1,0 +1,8 @@
+ignoredOptionalDependencies:
+  - '@napi-rs/canvas'
+  - electron-builder-squirrel-windows
+allowBuilds:
+  electron: true
+  electron-winstaller: false
+  opencollective-postinstall: false
+  tesseract.js: false
