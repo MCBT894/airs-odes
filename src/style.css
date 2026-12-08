@@ -61,6 +61,12 @@ button:disabled, select:disabled { opacity: .46; cursor: default; }
 .toolbar { gap: 14px; }
 .annotation-tools { overflow-x: auto; }
 .annotation-tools button { padding-block: 5px; }
+.annotation-tools button[aria-expanded="true"] { background: #e7e5f4; color: var(--ink); }
+.annotation-tools .icon-tool { display: grid; place-items: center; width: 32px; height: 32px; padding: 5px; }
+.icon-tool svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
+.annotation-tools .swatch { display: grid; place-items: center; width: 25px; height: 28px; padding: 2px; }
+.swatch::before { content: ''; width: 13px; height: 13px; border-radius: 50%; background: rgb(var(--swatch)); border: 1px solid #25233726; }
+.tool-group .swatch[aria-pressed="true"] { border-color: #b6addc; }
 .annotation-tools button.selection-ready { background: var(--ink); color: white; }
 .annotation-tools button.selection-ready:hover { background: #48437e; }
 .tool-group + .tool-group { padding-left: 14px; border-left: 1px solid var(--line); }
@@ -96,14 +102,21 @@ h2 span { color: var(--muted); margin-left: 6px; font-size: 11px; }
 }
 .welcome p { color: var(--muted); margin: 15px 0 21px; line-height: 1.65; }
 .welcome-logo { width: 146px; height: 146px; margin-bottom: 4px; }
-.document { display: grid; place-items: start center; width: max-content; min-width: 100%; padding: 30px 34px; }
-.paper { position: relative; overflow: clip; background: #fff; box-shadow: 0 4px 18px #37322627; }
+.document { display: grid; justify-items: center; gap: 20px; width: max-content; min-width: 100%; padding: 30px 34px; }
+.paper {
+  position: relative;
+  width: calc(var(--page-width) * var(--document-scale, 1));
+  height: calc(var(--page-height) * var(--document-scale, 1));
+  overflow: clip;
+  background: #fff;
+  box-shadow: 0 4px 18px #37322627;
+}
 .paper canvas { display: block; }
 .marks { position: absolute; inset: 0; pointer-events: none; }
 .marks.drawing { cursor: crosshair; touch-action: none; pointer-events: auto; }
 .annotation-layer { display: block; width: 100%; height: 100%; pointer-events: none; }
 .mark :is(rect, ellipse, line) { fill: none; stroke: #5b4aa0; stroke-width: 2; }
-.mark:is(.highlight, .text) rect { fill: #ffc92963; stroke: none; }
+.mark:is(.highlight, .text) rect { fill: rgb(var(--highlight-color, 255 201 54) / .4); stroke: none; }
 .mark.note rect { fill: #ffda69; stroke: #b78d2b; stroke-width: 1; }
 .mark text { fill: #553b00; text-anchor: middle; dominant-baseline: central; }
 .mark.imported :is(rect, ellipse, line) { stroke: transparent; fill: none; }
@@ -208,7 +221,12 @@ dialog::backdrop { background: #24203c65; }
 }
 
 .stage { overflow-anchor: none; }
-.paper-content { position: absolute; inset: 0 auto auto 0; transform-origin: 0 0; }
+.paper-content {
+  position: absolute;
+  inset: 0 auto auto 0;
+  transform-origin: 0 0;
+  transform: scale(calc(var(--document-scale, 1) / var(--rendered-scale, 1)));
+}
 .shelf-tabs { display: flex; padding: 8px 7px 6px; gap: 2px; border-bottom: 1px solid var(--line); }
 .workbench:has(.shelf[data-panel="outline"]) { grid-template-columns: 220px minmax(0, 1fr) 248px; }
 .shelf-tabs button { flex: 1; padding: 6px 3px; border-color: transparent; background: transparent; }

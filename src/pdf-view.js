@@ -25,7 +25,7 @@ export function paint(page, canvas, scale, rotation, options = {}) {
   canvas.style.height = viewport.height + 'px';
   const task = page.render({
     canvas, viewport, transform: [pixelRatio, 0, 0, pixelRatio, 0, 0],
-    annotationMode: options.annotations ? AnnotationMode.ENABLE : AnnotationMode.DISABLE,
+    annotationMode: options.annotations ? AnnotationMode.ENABLE_STORAGE : AnnotationMode.DISABLE,
   });
   return { viewport, task };
 }

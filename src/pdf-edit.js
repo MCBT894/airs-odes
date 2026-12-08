@@ -1,5 +1,6 @@
 import { appendOcrText } from './pdf-ocr.js';
 import { writePdfOutline } from './pdf-outline.js';
+import { defaultHighlightColor, isHighlight } from './annotation-colors.js';
 
 export function normalizeRotation(angle) {
   return ((angle % 360) + 360) % 360;
@@ -34,7 +35,40 @@ function shapeAnnotation(context, kind, rect, line, lib) {
   };
 }
 
-export async function exportPdf(bytes, layout, annotations, ocr = new Map(), fontBytes, outline) {
+function editExistingAnnotations(pages, edits, { PDFArray, PDFDict, PDFName, PDFRef }) {
+  const highlight = PDFName.of('Highlight');
+  const subtype = PDFName.of('Subtype');
+  const popupKey = PDFName.of('Popup');
+  const quadsKey = PDFName.of('QuadPoints');
+  for (const [pageNumber, pageEdits] of Map.groupBy(edits, (edit) => edit.pageNumber)) {
+    const array = pages[pageNumber - 1].node.lookupMaybe(PDFName.of('Annots'), PDFArray);
+    if (!array) continue;
+    const direct = array.asArray().filter((entry) => entry instanceof PDFDict && entry.get(subtype) === highlight);
+    for (const { ref, directHighlight, rect, color } of pageEdits) {
+      const [, number, generation] = /^(\d+)R(\d*)$/.exec(ref) ?? [];
+      const entry = number ? PDFRef.of(Number(number), Number(generation)) : direct[directHighlight];
+      const index = array.indexOf(entry);
+      if (index === undefined) continue;
+      const annotation = array.lookup(index, PDFDict);
+      if (color) {
+        annotation.set(PDFName.of('C'), annotation.context.obj(color));
+        annotation.set(PDFName.of('CA'), annotation.context.obj(0.4));
+        annotation.delete(PDFName.of('AP'));
+        const quads = annotation.lookup(quadsKey);
+        if (rect && (!(quads instanceof PDFArray) || quads.size() < 8 || quads.size() % 8)) {
+          const [left, bottom, right, top] = rect;
+          annotation.set(quadsKey, annotation.context.obj([left, top, right, top, left, bottom, right, bottom]));
+        }
+      } else {
+        array.remove(index);
+        const popupIndex = array.indexOf(annotation.get(popupKey));
+        if (popupIndex !== undefined) array.remove(popupIndex);
+      }
+    }
+  }
+}
+
+export async function exportPdf(bytes, layout, annotations, ocr = new Map(), fontBytes, outline, annotationEdits = []) {
   const lib = await import('pdf-lib');
   const { degrees, PDFArray, PDFDocument, PDFName, PDFString, PDFHexString } = lib;
   const pdf = await PDFDocument.load(bytes, { updateMetadata: false });
@@ -53,17 +87,19 @@ export async function exportPdf(bytes, layout, annotations, ocr = new Map(), fon
     page.setRotation(degrees(normalizeRotation(page.getRotation().angle + rotation)));
   }
 
-  for (const { pageNumber, kind, rect, text, id, quads, line } of annotations) {
+  editExistingAnnotations(pages, annotationEdits, lib);
+
+  for (const { pageNumber, kind, rect, text, id, quads, line, color } of annotations) {
     const page = pages[pageNumber - 1];
     const [left, bottom, right, top] = rect;
-    const highlight = kind === 'highlight' || kind === 'text';
+    const highlight = isHighlight({ kind });
     const dict = pdf.context.obj({
       Type: 'Annot',
       Subtype: highlight ? 'Highlight' : 'Text',
       Rect: rect,
       P: page.ref,
       NM: PDFString.of(id),
-      C: [1, 0.79, 0.21],
+      C: color ?? defaultHighlightColor,
       F: 4,
       ...(highlight
         ? {

@@ -1,3 +1,5 @@
+import { colorCss } from './annotation-colors.js';
+
 export const annotationLabels = {
   highlight: '区域高亮',
   text: '文字高亮',
@@ -8,6 +10,8 @@ export const annotationLabels = {
 };
 
 const pdfKinds = { Highlight: 'highlight', Text: 'note', Line: 'line', Circle: 'circle', Square: 'square' };
+const isRef = (id) => /^\d+R\d*$/.test(id);
+const isDirectHighlight = ({ subtype, id }) => subtype === 'Highlight' && !isRef(id);
 const svg = (name) => document.createElementNS('http://www.w3.org/2000/svg', name);
 
 function attributes(element, values) {
@@ -16,7 +20,13 @@ function attributes(element, values) {
 
 export async function readAnnotations(page) {
   const annotations = await page.getAnnotations({ intent: 'display' });
-  return annotations.flatMap(({ id, subtype, rect, contentsObj, quadPoints, hasAppearance, lineCoordinates }) => {
+  const directHighlights = new Map();
+  if (annotations.some(isDirectHighlight)) {
+    // Include hidden entries so the ordinal also matches the original PDF annotation array.
+    const all = await page.getAnnotations({ intent: 'any' });
+    all.filter(isDirectHighlight).forEach(({ id }, index) => directHighlights.set(id, index));
+  }
+  return annotations.flatMap(({ id, subtype, rect, contentsObj, quadPoints, hasAppearance, lineCoordinates, color }) => {
     const kind = pdfKinds[subtype];
     if (!kind || !rect?.every(Number.isFinite)) return [];
     const text = contentsObj?.str ?? '';
@@ -29,6 +39,8 @@ export async function readAnnotations(page) {
       ? lineCoordinates : undefined;
     return [{
       id: 'pdf-' + page.pageNumber + '-' + id, pageNumber: page.pageNumber, imported: true,
+      pdfId: id, ref: isRef(id) ? id : undefined, directHighlight: directHighlights.get(id),
+      color: color ? Array.from(color, (value) => value / 255) : undefined,
       kind: kind === 'highlight' && text ? 'text' : kind, rect, text, quads, line,
       drawnByPdf: kind !== 'note' || hasAppearance,
     }];
@@ -58,20 +70,22 @@ export function drawMark(group, kind, from, to) {
   }
 }
 
-export function drawingGroup(kind) {
+export function drawingGroup(kind, color) {
   const group = svg('g');
   group.setAttribute('class', 'mark ' + kind);
+  if (color) group.style.setProperty('--highlight-color', colorCss(color));
   return group;
 }
 
-export function createAnnotationLayer(marks, items, viewport) {
+export function createAnnotationLayer(marks, items, viewport, selectedId) {
   const layer = svg('svg');
   layer.setAttribute('class', 'annotation-layer');
   for (const item of items) {
-    const group = drawingGroup(item.kind);
+    const group = drawingGroup(item.kind, item.color);
     if (item.drawnByPdf) group.classList.add('imported');
     attributes(group, {
       'data-annotation-id': item.id, tabindex: 0, role: 'button',
+      'aria-pressed': String(item.id === selectedId),
       'aria-label': [annotationLabel(item), item.text].filter(Boolean).join('，'),
     });
     const title = group.appendChild(svg('title'));

@@ -32,19 +32,42 @@
     </div>
     <div class="tool-group zoom" aria-label="缩放">
       <button id="zoom-out" data-doc type="button" aria-label="缩小">−</button>
-      <button id="fit" data-doc type="button">适合页面</button>
+      <button id="fit" data-doc type="button" title="适合宽度">适合宽度</button>
       <button id="zoom-in" data-doc type="button" aria-label="放大">＋</button>
     </div>
   </div>
   <div id="annotation-tools" class="toolbar annotation-tools" hidden>
-    <div class="tool-group" role="group" aria-label="批注工具">
-      <button data-tool="select" type="button" aria-pressed="true">选择</button>
-      <button data-tool="highlight" type="button" aria-pressed="false">区域高亮</button>
-      <button data-tool="note" type="button" aria-pressed="false">便签</button>
-      <button data-tool="text" type="button" aria-pressed="false">高亮所选文字</button>
-      <button data-tool="line" type="button" aria-pressed="false">线条</button>
-      <button data-tool="circle" type="button" aria-pressed="false">圆框</button>
-      <button data-tool="square" type="button" aria-pressed="false">方框</button>
+    <div class="tool-group" role="group" aria-label="批注菜单">
+      <button data-tool-menu="selection" type="button" aria-controls="selection-tools" aria-expanded="true">选区</button>
+      <button data-tool-menu="highlight" type="button" aria-controls="highlight-tools" aria-expanded="false">高亮</button>
+      <button data-tool-menu="shapes" type="button" aria-controls="shape-tools" aria-expanded="false">形状</button>
+      <button data-tool="note" class="icon-tool" type="button" aria-pressed="false" aria-label="便签" title="便签">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v11l-5 5H5z M14 20v-5h5 M8 8h8 M8 12h5"/></svg>
+      </button>
+    </div>
+    <div id="selection-tools" class="tool-group" role="group" aria-label="选区工具">
+      <button data-tool="select" class="icon-tool" type="button" aria-pressed="true" aria-label="选择批注" title="选择批注">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 3 12 10-6 1-3 6z"/></svg>
+      </button>
+      <button data-tool="highlight" class="icon-tool" type="button" aria-pressed="false" aria-label="区域高亮" title="区域高亮">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="1" stroke-dasharray="3 2"/><path d="M8 10h8v4H8z" fill="currentColor" stroke="none"/></svg>
+      </button>
+    </div>
+    <div id="highlight-tools" class="tool-group" role="group" aria-label="高亮工具" hidden>
+      <button data-tool="text" class="icon-tool" type="button" aria-pressed="false" aria-label="高亮所选文字" title="高亮所选文字">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 14 9-9 4 4-9 9H6z M6 18l-2 2h10 M12 8l4 4"/></svg>
+      </button>
+    </div>
+    <div id="shape-tools" class="tool-group" role="group" aria-label="形状工具" hidden>
+      <button data-tool="line" class="icon-tool" type="button" aria-pressed="false" aria-label="线条" title="线条">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 19 14-14"/></svg>
+      </button>
+      <button data-tool="circle" class="icon-tool" type="button" aria-pressed="false" aria-label="圆框" title="圆框">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="12" rx="8" ry="7"/></svg>
+      </button>
+      <button data-tool="square" class="icon-tool" type="button" aria-pressed="false" aria-label="方框" title="方框">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="1"/></svg>
+      </button>
     </div>
   </div>
   <div class="workbench">
@@ -56,21 +79,14 @@
       <div id="pages" class="pages"></div>
       <div id="outline-panel" class="outline-panel" aria-label="PDF 大纲" hidden></div>
     </aside>
-    <main id="stage" class="stage">
+    <main id="stage" class="stage" tabindex="0" aria-label="PDF 阅读区">
       <section id="welcome" class="welcome" aria-label="打开文档">
         <img class="welcome-logo" src="/brand/airs-odes.png" alt="">
         <h1>风雅颂</h1>
         <p>拖入一份 PDF，开始阅读、批注或识别文字。</p>
         <button data-open type="button" class="primary">选择 PDF</button>
       </section>
-      <section id="document" class="document" aria-label="当前 PDF 页面" hidden>
-        <div id="paper" class="paper">
-          <div id="paper-content" class="paper-content">
-            <div id="text-layer" class="textLayer"></div>
-            <div id="marks" class="marks"></div>
-          </div>
-        </div>
-      </section>
+      <section id="document" class="document" aria-label="PDF 文档" hidden></section>
     </main>
     <aside class="inspector" aria-label="文档工具">
       <div class="inspector-tabs" role="group" aria-label="文档工具">

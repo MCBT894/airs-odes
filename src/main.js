@@ -1,46 +1,44 @@
 import './style.css';
 import { exportPdf, normalizeRotation } from './pdf-edit.js';
-import { buildTextLayer, loadPdf, paint } from './pdf-view.js';
+import { loadPdf, paint } from './pdf-view.js';
+import { createContinuousView } from './continuous-view.js';
 import { runOcr } from './ocr-queue.js';
 import { createOutlinePanel } from './outline-panel.js';
 import { destinationPoint, readPdfOutline } from './pdf-outline.js';
 import { createMarkdown } from './markdown.js';
-import { annotationLabel, createAnnotationLayer, drawingGroup, drawMark, readAnnotations } from './annotation-layer.js';
+import { annotationLabel, drawingGroup, drawMark, readAnnotations } from './annotation-layer.js';
+import { colorCss, defaultHighlightColor, highlightColors, isHighlight } from './annotation-colors.js';
 import ocrFontUrl from './assets/ocr-glyphless.ttf?url&no-inline';
 
 const byId = (id) => document.getElementById(id);
 const ui = Object.fromEntries([
-  'filename', 'dirty', 'file', 'pages', 'page-count', 'stage', 'welcome', 'document', 'paper', 'marks',
+  'filename', 'dirty', 'file', 'pages', 'page-count', 'stage', 'welcome', 'document',
   'status', 'page-number', 'previous', 'next', 'save', 'rotate', 'move-up', 'move-down', 'zoom-in',
   'zoom-out', 'fit', 'language', 'recognize', 'ocr-label', 'ocr-result', 'export-text', 'notes',
-  'note-dialog', 'note-text', 'releases', 'text-layer', 'annotation-tools', 'recognize-all', 'export-md',
+  'note-dialog', 'note-text', 'releases', 'annotation-tools', 'highlight-tools', 'recognize-all', 'export-md',
   'ocr-dialog', 'ocr-dialog-title', 'ocr-progress', 'ocr-progress-state', 'ocr-progress-details',
-  'ocr-progress-errors', 'cancel-ocr', 'close-ocr', 'paper-content', 'pages-tab', 'outline-tab',
+  'ocr-progress-errors', 'cancel-ocr', 'close-ocr', 'pages-tab', 'outline-tab',
   'outline-panel', 'selection-menu', 'add-outline', 'notes-tab', 'ocr-tab', 'ocr-panel',
 ].map((id) => [id, byId(id)]));
 const modes = [...document.querySelectorAll('[data-mode]')];
 const tools = [...document.querySelectorAll('[data-tool]')];
+const toolMenus = [...document.querySelectorAll('[data-tool-menu]')];
 const textHighlight = tools.find((button) => button.dataset.tool === 'text');
 const documentControls = [...document.querySelectorAll('[data-doc]')];
 const state = {
-  source: null, index: 0, mode: 'read', tool: 'select', zoom: null, annotations: [], selectedAnnotation: null, editing: false,
+  source: null, index: 0, mode: 'read', tool: 'select', color: defaultHighlightColor, annotations: [], selectedAnnotation: null, editing: false,
   ocrJob: null, saving: false, dirty: false, ocrRevision: 0,
 };
-let canvasTask;
-let textLayer;
-let displayedPage;
-let viewport;
-let renderId = 0;
+let view;
 let thumbnailObserver;
 let gesture;
-let pendingAnnotation;
-let zoomTimer;
 let zoomFrame;
 let wheelZoom;
 
 const current = () => state.source?.layout[state.index];
 const status = (message) => { ui.status.textContent = message; };
-const changes = () => JSON.stringify([state.source.layout, state.annotations, state.ocrRevision, state.source.outlineRevision]);
+const changes = () => JSON.stringify([state.source.layout, state.annotations, [...state.source.annotationEdits],
+  state.ocrRevision, state.source.outlineRevision]);
 const updateDirty = () => { state.dirty = changes() !== state.source.savedState; };
 
 
@@ -138,14 +136,29 @@ function setMode(mode) {
     if (button.dataset.mode === 'annotate') button.setAttribute('aria-expanded', String(annotate));
   }
   if (annotate) showInspector('notes');
+  showToolMenu('selection');
   setTool('select');
+}
+
+function showToolMenu(menu) {
+  for (const button of toolMenus) {
+    const expanded = button.dataset.toolMenu === menu;
+    button.setAttribute('aria-expanded', String(expanded));
+    byId(button.getAttribute('aria-controls')).hidden = !expanded;
+  }
+}
+
+function applyTool({ marks }) {
+  marks.dataset.tool = state.mode === 'read' ? 'read' : state.tool;
+  marks.classList.toggle('drawing', !['read', 'select', 'text'].includes(marks.dataset.tool));
 }
 
 function setTool(tool) {
   cancelGesture();
   state.tool = tool;
-  ui.marks.dataset.tool = state.mode === 'read' ? 'read' : tool;
-  ui.marks.classList.toggle('drawing', !['read', 'select', 'text'].includes(ui.marks.dataset.tool));
+  for (const frame of view?.frames ?? []) {
+    if (frame.viewport) applyTool(frame);
+  }
   for (const button of tools) button.setAttribute('aria-pressed', String(button.dataset.tool === tool));
   if (state.source) status({
     select: state.mode === 'read' ? '阅读模式' : '点击页面或右栏的批注进行选择',
@@ -187,7 +200,7 @@ function showNotes() {
   const local = Map.groupBy(state.annotations, (item) => item.pageNumber);
   const list = document.createDocumentFragment();
   for (const [index, { number }] of source.layout.entries()) {
-    const items = [...(local.get(number) ?? []), ...(source.pdfAnnotations.get(number) ?? [])];
+    const items = [...(local.get(number) ?? []), ...importedAnnotations(number)];
     if (!items.length) continue;
     const heading = document.createElement('h2');
     heading.className = 'notes-page';
@@ -210,19 +223,12 @@ function showNotes() {
       }
       button.onclick = () => selectAnnotation(item, { locate: true });
       row.append(button);
-      if (!item.imported) {
+      if (editableAnnotation(item)) {
         const remove = document.createElement('button');
         remove.type = 'button';
         remove.textContent = '删除';
         remove.setAttribute('aria-label', '删除' + annotationLabel(item));
-        remove.onclick = () => {
-          state.annotations = state.annotations.filter(({ id }) => id !== item.id);
-          if (state.selectedAnnotation === item) state.selectedAnnotation = null;
-          updateDirty();
-          controls();
-          showMarks();
-          showNotes();
-        };
+        remove.onclick = () => removeAnnotation(item);
         row.append(remove);
       }
       list.append(row);
@@ -239,16 +245,41 @@ function showNotes() {
   if (focused) annotationElement(ui.notes, focused)?.focus({ preventScroll: true });
 }
 
-function showMarks() {
-  if (!viewport) return;
-  createAnnotationLayer(ui.marks, pageAnnotations(), viewport);
-  updateAnnotationSelection();
+function importedAnnotations(number) {
+  const { pdfAnnotations, annotationEdits } = state.source;
+  return (pdfAnnotations.get(number) ?? []).flatMap((item) => {
+    const edit = annotationEdits.get(item.id);
+    if (!edit) return [item];
+    return edit.color ? [{ ...item, color: edit.color, drawnByPdf: false }] : [];
+  });
 }
 
-function pageAnnotations() {
-  const number = current().number;
-  return [...(state.source.pdfAnnotations.get(number) ?? []),
+function pageAnnotations(number) {
+  return [...importedAnnotations(number),
     ...state.annotations.filter((item) => item.pageNumber === number)];
+}
+
+function editableAnnotation(item) {
+  return item && (!item.imported || item.ref || Number.isInteger(item.directHighlight));
+}
+
+function editImported(item, color) {
+  const { pageNumber, ref, directHighlight, rect } = item;
+  state.source.annotationEdits.set(item.id, { pageNumber, ref, directHighlight, rect, color });
+  state.source.pdf.annotationStorage.setValue(item.pdfId, { noView: true, noPrint: true });
+  view.repaint(item.pageNumber);
+}
+
+function removeAnnotation(item) {
+  if (!editableAnnotation(item)) return;
+  if (item.imported) editImported(item);
+  else state.annotations = state.annotations.filter(({ id }) => id !== item.id);
+  if (state.selectedAnnotation?.id === item.id) state.selectedAnnotation = null;
+  view.refreshMarks(item.pageNumber);
+  updateDirty();
+  controls();
+  showNotes();
+  status('已删除' + annotationLabel(item));
 }
 
 function annotationElement(container, id) {
@@ -257,43 +288,35 @@ function annotationElement(container, id) {
 
 function updateAnnotationSelection() {
   const selected = state.selectedAnnotation?.id;
-  for (const container of [ui.marks, ui.notes]) {
-    for (const element of container.querySelectorAll('[data-annotation-id]')) {
-      element.setAttribute('aria-pressed', String(element.dataset.annotationId === selected));
-    }
+  for (const element of document.querySelectorAll('#document [data-annotation-id], #notes [data-annotation-id]')) {
+    element.setAttribute('aria-pressed', String(element.dataset.annotationId === selected));
   }
 }
 
 function selectAnnotation(item, { locate = false } = {}) {
+  if (item && selectedRange()) document.getSelection().removeAllRanges();
   state.selectedAnnotation = item;
   updateAnnotationSelection();
+  updateSelection();
+  if (!item) return;
   if (!locate) {
     showInspector('notes');
+    if (!annotationElement(ui.notes, item.id)) showNotes();
     annotationElement(ui.notes, item.id)?.scrollIntoView({ block: 'nearest' });
     return;
   }
   const index = state.source.layout.findIndex(({ number }) => number === item.pageNumber);
-  pendingAnnotation = item;
-  if (index !== state.index) goTo(index);
-  else locateAnnotation();
-}
-
-function locateAnnotation() {
-  const item = pendingAnnotation;
-  if (!viewport || !item || item.pageNumber !== current().number) return;
-  pendingAnnotation = null;
   const quad = item.quads?.[0];
   const [x1, y1, x2, y2] = quad ? [...quad.slice(0, 2), ...quad.slice(6, 8)] : item.rect;
-  const point = viewport.convertToViewportPoint((x1 + x2) / 2, (y1 + y2) / 2);
-  const paper = ui.paper.getBoundingClientRect();
-  const stage = ui.stage.getBoundingClientRect();
-  ui.stage.scrollBy(paper.left + point[0] * paper.width / viewport.width - stage.left - stage.width / 2,
-    paper.top + point[1] * paper.height / viewport.height - stage.top - stage.height / 2);
+  goTo(index, [(x1 + x2) / 2, (y1 + y2) / 2], true);
 }
 
 function loadPageAnnotations(source, number) {
   if (!source.annotationLoads.has(number)) {
-    const task = source.pdf.getPage(number).then(readAnnotations).then((items) => {
+    const task = source.pdf.getPage(number).then((page) => {
+      if (source === state.source) view.measure(page);
+      return readAnnotations(page);
+    }).then((items) => {
       source.pdfAnnotations.set(number, items);
     }).catch(() => { source.annotationReadFailed = true; });
     source.annotationLoads.set(number, task);
@@ -310,77 +333,119 @@ async function loadDocumentAnnotations(source) {
   if (source === state.source) showNotes();
 }
 
-async function renderText(id = renderId) {
-  textLayer?.cancel();
-  ui['text-layer'].replaceChildren();
-  if (!viewport || !displayedPage) return;
-  const layer = buildTextLayer(displayedPage, viewport, ui['text-layer'], state.source.ocr.get(current().number));
-  textLayer = layer;
-  try {
-    await layer.render();
-  } catch (error) {
-    if (id === renderId && layer === textLayer) console.error('PDF text layer:', error);
-  }
-  updateSelection();
-}
-
 function selectedRange() {
   const selection = document.getSelection();
-  if (!viewport || selection?.isCollapsed || !selection?.rangeCount) return null;
+  if (selection?.isCollapsed || !selection?.rangeCount) return null;
   const range = selection.getRangeAt(0);
-  const layer = ui['text-layer'];
-  return layer.contains(range.startContainer) && layer.contains(range.endContainer) ? range : null;
+  const first = view?.frameAt(range.startContainer);
+  const last = view?.frameAt(range.endContainer);
+  return first?.text.contains(range.startContainer) && last?.text.contains(range.endContainer) ? range : null;
 }
 
-function selectedQuads(range) {
-  const { bounds: paper, toPdf } = pageCoordinates();
+function selectionParts(range) {
+  const first = view.frameAt(range.startContainer);
+  const last = view.frameAt(range.endContainer);
+  return view.frames.slice(first.index, last.index + 1).flatMap((frame) => {
+    if (!frame.viewport) return [];
+    const part = document.createRange();
+    part.selectNodeContents(frame.text);
+    if (frame === first) part.setStart(range.startContainer, range.startOffset);
+    if (frame === last) part.setEnd(range.endContainer, range.endOffset);
+    const text = part.toString().trim();
+    const quads = text ? selectedQuads(part, frame) : [];
+    return quads.length ? [{ frame, text, quads }] : [];
+  });
+}
+
+function selectedQuads(range, frame) {
+  const { bounds: paper, toPdf } = pageCoordinates(frame);
   const quads = [];
-  for (const rect of range.getClientRects()) {
-    const left = Math.max(0, rect.left - paper.left);
-    const top = Math.max(0, rect.top - paper.top);
-    const right = Math.min(paper.width, rect.right - paper.left);
-    const bottom = Math.min(paper.height, rect.bottom - paper.top);
-    if (right - left <= 0.5 || bottom - top <= 0.5) continue;
-    quads.push([
-      ...toPdf(left, top), ...toPdf(right, top),
-      ...toPdf(left, bottom), ...toPdf(right, bottom),
-    ]);
+  const nodes = document.createTreeWalker(frame.text, NodeFilter.SHOW_TEXT);
+  const segment = document.createRange();
+  for (let node = nodes.nextNode(); node; node = nodes.nextNode()) {
+    if (!range.intersectsNode(node)) continue;
+    segment.setStart(node, range.startContainer === node ? range.startOffset : 0);
+    segment.setEnd(node, range.endContainer === node ? range.endOffset : node.length);
+    if (!segment.toString().trim()) continue;
+    for (const rect of segment.getClientRects()) {
+      const left = Math.max(0, rect.left - paper.left);
+      const top = Math.max(0, rect.top - paper.top);
+      const right = Math.min(paper.width, rect.right - paper.left);
+      const bottom = Math.min(paper.height, rect.bottom - paper.top);
+      if (right - left <= 0.5 || bottom - top <= 0.5) continue;
+      quads.push([
+        ...toPdf(left, top), ...toPdf(right, top),
+        ...toPdf(left, bottom), ...toPdf(right, bottom),
+      ]);
+    }
   }
   return quads;
 }
 
+const swatches = highlightColors.map(([label, color]) => {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'swatch';
+  button.title = button.ariaLabel = label;
+  button.style.setProperty('--swatch', colorCss(color));
+  button.onmousedown = (event) => event.preventDefault();
+  button.onclick = () => {
+    state.color = color;
+    const item = state.selectedAnnotation;
+    if (editableAnnotation(item) && isHighlight(item) && !selectedRange()) {
+      if (item.imported) editImported(item, color);
+      else item.color = color;
+      state.selectedAnnotation = { ...item, color };
+      view.refreshMarks(item.pageNumber);
+      updateDirty();
+      controls();
+      status('已将高亮改为' + label);
+    } else {
+      updateSelection();
+    }
+  };
+  return ui['highlight-tools'].appendChild(button);
+});
+
 function updateSelection() {
-  textHighlight.classList.toggle('selection-ready', state.mode === 'annotate' && Boolean(selectedRange()));
+  const range = selectedRange();
+  textHighlight.classList.toggle('selection-ready', state.mode === 'annotate' && Boolean(range));
+  const selected = state.selectedAnnotation;
+  const color = !range && isHighlight(selected) ? selected.color ?? defaultHighlightColor : state.color;
+  swatches.forEach((button, index) => {
+    button.setAttribute('aria-pressed', String(colorCss(color) === colorCss(highlightColors[index][1])));
+  });
 }
 
 document.addEventListener('selectionchange', () => {
   updateSelection();
-  if (fitResizePending && !selectedRange()) scheduleFitResize();
+  if (!selectedRange()) view?.refresh();
 });
 textHighlight.onmousedown = (event) => event.preventDefault();
 textHighlight.onclick = () => {
   const range = selectedRange();
-  const text = range?.toString().trim();
   setTool('text');
-  if (!text) return;
-  const quads = selectedQuads(range);
-  if (!quads.length) return;
-  const rect = [Infinity, Infinity, -Infinity, -Infinity];
-  for (const quad of quads) {
-    for (let i = 0; i < quad.length; i += 2) {
-      rect[0] = Math.min(rect[0], quad[i]);
-      rect[1] = Math.min(rect[1], quad[i + 1]);
-      rect[2] = Math.max(rect[2], quad[i]);
-      rect[3] = Math.max(rect[3], quad[i + 1]);
+  if (!range) return;
+  const items = selectionParts(range).map(({ frame, text, quads }) => {
+    const rect = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const quad of quads) {
+      for (let i = 0; i < quad.length; i += 2) {
+        rect[0] = Math.min(rect[0], quad[i]);
+        rect[1] = Math.min(rect[1], quad[i + 1]);
+        rect[2] = Math.max(rect[2], quad[i]);
+        rect[3] = Math.max(rect[3], quad[i + 1]);
+      }
     }
-  }
-  addMark('text', rect, { text, quads });
+    return makeMark(frame.number, 'text', rect, { text, quads, color: state.color });
+  });
+  if (!items.length) return;
   document.getSelection().removeAllRanges();
+  addMarks(items);
   status('已高亮所选文字');
 };
 
-function pageCoordinates() {
-  const bounds = ui.paper.getBoundingClientRect();
+function pageCoordinates({ paper, viewport }) {
+  const bounds = paper.getBoundingClientRect();
   const rx = viewport.width / bounds.width;
   const ry = viewport.height / bounds.height;
   return { bounds, rx, ry, toPdf: (x, y) => viewport.convertToPdfPoint(x * rx, y * ry) };
@@ -395,11 +460,12 @@ function closeSelectionMenu() {
 ui.stage.addEventListener('contextmenu', (event) => {
   const range = selectedRange();
   const title = range?.toString().trim().replace(/\s+/gu, ' ');
-  if (!title || !ui.paper.contains(event.target) || state.mode !== 'read') return;
-  const quads = selectedQuads(range);
-  if (!quads.length) return;
+  if (!title || !view?.frameAt(event.target) || state.mode !== 'read') return;
+  const [first] = selectionParts(range);
+  if (!first) return;
   event.preventDefault();
-  outlineFromSelection = { source: state.source, title, target: { pageNumber: current().number, point: quads[0].slice(0, 2) } };
+  outlineFromSelection = { source: state.source, title,
+    target: { pageNumber: first.frame.number, point: first.quads[0].slice(0, 2) } };
   const menu = ui['selection-menu'];
   menu.hidden = false;
   menu.style.left = Math.max(0, Math.min(event.clientX, window.innerWidth - menu.offsetWidth - 5)) + 'px';
@@ -432,79 +498,6 @@ ui['add-outline'].onclick = async () => {
     if (selection.source === state.source) status('无法添加大纲条目。' + error.message);
   }
 };
-
-function sizePaper(width, height) {
-  ui.paper.style.width = width + 'px';
-  ui.paper.style.height = height + 'px';
-}
-
-function scrollToDestination(point) {
-  if (!point) return;
-  const topLeft = viewport.convertToPdfPoint(0, 0);
-  const position = viewport.convertToViewportPoint(point[0] ?? topLeft[0], point[1] ?? topLeft[1]);
-  const stage = ui.stage.getBoundingClientRect();
-  const paper = ui.paper.getBoundingClientRect();
-  ui.stage.scrollBy(paper.left + position[0] - stage.left - 34, paper.top + position[1] - stage.top - 36);
-}
-
-async function renderPage({ keepVisible = false, destination } = {}) {
-  if (!state.source) return;
-  const id = ++renderId;
-  const source = state.source;
-  const { number, rotation } = current();
-  cancelGesture();
-  canvasTask?.cancel();
-  if (!keepVisible) {
-    textLayer?.cancel();
-    textLayer = null;
-    ui['text-layer'].replaceChildren();
-    viewport = null;
-    displayedPage = null;
-    updateSelection();
-    ui.marks.replaceChildren();
-    ui['paper-content'].querySelector('canvas')?.remove();
-    ui['paper-content'].style.transform = '';
-    showText();
-  }
-  try {
-    const page = await source.pdf.getPage(number);
-    if (id !== renderId) return;
-    const natural = page.getViewport({ scale: 1, rotation: normalizeRotation(page.rotate + rotation) });
-    const fit = Math.max(0.1, Math.min(
-      (ui.stage.clientWidth - 68) / natural.width, (ui.stage.clientHeight - 60) / natural.height,
-    ));
-    const canvas = document.createElement('canvas');
-    const result = paint(page, canvas, state.zoom ?? fit, rotation, {
-      pixelRatio: Math.min(window.devicePixelRatio || 1, 2), annotations: true,
-    });
-    if (!keepVisible) sizePaper(result.viewport.width, result.viewport.height);
-    ui.fit.textContent = state.zoom ? Math.round(state.zoom * 100) + '%' : '适合页面';
-    canvasTask = result.task;
-    await Promise.all([result.task.promise, loadPageAnnotations(source, number)]);
-    if (id !== renderId) return;
-    if (keepVisible && !state.zoom && selectedRange()) {
-      fitResizePending = true;
-      return;
-    }
-    cancelGesture();
-    viewport = result.viewport;
-    displayedPage = page;
-    const content = ui['paper-content'];
-    content.querySelector('canvas')?.remove();
-    content.prepend(canvas);
-    content.style.width = viewport.width + 'px';
-    content.style.height = viewport.height + 'px';
-    content.style.transform = '';
-    sizePaper(viewport.width, viewport.height);
-    void renderText(id);
-    showMarks();
-    scrollToDestination(destination);
-    locateAnnotation();
-    showNotes();
-  } catch (error) {
-    if (id === renderId) status('页面渲染失败。' + error.message);
-  }
-}
 
 function buildPageList() {
   thumbnailObserver?.disconnect();
@@ -545,25 +538,26 @@ function buildPageList() {
 }
 
 function selectThumbnail() {
-  for (const button of ui.pages.querySelectorAll('button')) {
-    if (Number(button.dataset.index) === state.index) {
-      button.setAttribute('aria-current', 'page');
-    } else {
-      button.removeAttribute('aria-current');
-    }
-  }
+  ui.pages.querySelector('[aria-current="page"]')?.removeAttribute('aria-current');
+  const thumbnail = ui.pages.children[state.index];
+  thumbnail?.setAttribute('aria-current', 'page');
+  if (!ui.pages.hidden) thumbnail?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
-function goTo(index, destination) {
-  if (!state.source || index < 0 || index >= state.source.layout.length) return;
-  stopZoom();
-  closeSelectionMenu();
+function activatePage(index) {
+  if (state.index === index) return;
   state.index = index;
-  if (pendingAnnotation?.pageNumber !== current().number) pendingAnnotation = null;
   selectThumbnail();
   controls();
-  ui.stage.scrollTo(0, 0);
-  void renderPage({ destination });
+  showText();
+}
+
+function goTo(index, point, center = false) {
+  if (!view || index < 0 || index >= state.source.layout.length) return;
+  stopZoom();
+  closeSelectionMenu();
+  cancelGesture();
+  void view.goTo(index, { point, center });
 }
 
 async function openFile(file) {
@@ -577,19 +571,21 @@ async function openFile(file) {
     task = loadPdf(bytes);
     const pdf = await task.promise;
     if (!pdf.numPages) throw new Error('文档没有页面');
+    const firstPage = await pdf.getPage(1);
     const previous = state.source;
+    stopZoom();
+    cancelGesture();
+    view?.destroy();
     state.source = {
       bytes, pdf, task, name: file.name, ocr: new Map(),
       outline: null, outlineLoad: null, outlineRevision: 0,
-      pdfAnnotations: new Map(), annotationLoads: new Map(), annotationsLoading: true,
+      pdfAnnotations: new Map(), annotationEdits: new Map(), annotationLoads: new Map(), annotationsLoading: true,
       layout: Array.from({ length: pdf.numPages }, (_, index) => ({ number: index + 1, rotation: 0 })),
     };
     state.index = 0;
     state.annotations = [];
     state.selectedAnnotation = null;
-    pendingAnnotation = null;
     state.ocrRevision = 0;
-    state.zoom = null;
     state.source.savedState = changes();
     state.source.originalState = state.source.savedState;
     updateDirty();
@@ -601,7 +597,18 @@ async function openFile(file) {
     showNotes();
     setMode('read');
     controls();
+    view = createContinuousView(ui.stage, ui.document, state.source, firstPage, {
+      active: activatePage,
+      annotations: pageAnnotations,
+      selected: () => state.selectedAnnotation?.id,
+      loadAnnotations: (number) => loadPageAnnotations(state.source, number),
+      keep: (frame) => gesture?.frame === frame || selectedRange()?.intersectsNode(frame.text),
+      applyTool,
+      zoom: (scale) => { ui.fit.textContent = scale ? Math.round(scale * 100) + '%' : '适合宽度'; },
+      error: (number, error) => status('无法渲染 PDF 第 ' + number + ' 页。' + error.message),
+    });
     buildPageList();
+    showText();
     goTo(0);
     void loadDocumentAnnotations(state.source);
     if (previous) void previous.task.destroy().catch(console.error);
@@ -627,13 +634,19 @@ function editPage(direction) {
     state.index = next;
   }
   updateDirty();
+  cancelGesture();
+  document.getSelection().removeAllRanges();
+  view.setLayout(layout);
   buildPageList();
+  showNotes();
+  showText();
   goTo(state.index);
+  controls();
   status(direction === 0 ? '已旋转当前页' : '已调整页面顺序');
 }
 
-function localPoint(event) {
-  const { bounds, rx, ry } = pageCoordinates();
+function localPoint(event, frame) {
+  const { bounds, rx, ry } = pageCoordinates(frame);
   return [
     Math.max(0, Math.min(bounds.width, event.clientX - bounds.left)) * rx,
     Math.max(0, Math.min(bounds.height, event.clientY - bounds.top)) * ry,
@@ -648,51 +661,59 @@ function pdfRect(view, [x1, y1], [x2, y2]) {
 
 function cancelGesture() {
   if (!gesture) return;
-  const { preview, pointerId } = gesture;
+  const { preview, pointerId, frame } = gesture;
   gesture = null;
   preview.remove();
-  if (ui.marks.hasPointerCapture(pointerId)) ui.marks.releasePointerCapture(pointerId);
+  if (frame.marks.hasPointerCapture(pointerId)) frame.marks.releasePointerCapture(pointerId);
 }
 
-function addMark(kind, rect, details = {}) {
-  const item = { id: crypto.randomUUID(), pageNumber: current().number, kind, rect, ...details };
-  state.annotations.push(item);
+function makeMark(pageNumber, kind, rect, details) {
+  return { id: crypto.randomUUID(), pageNumber, kind, rect, ...details };
+}
+
+function addMarks(items) {
+  state.annotations.push(...items);
   updateDirty();
   controls();
-  showMarks();
+  for (const number of new Set(items.map((item) => item.pageNumber))) view.refreshMarks(number);
   showNotes();
+  const item = items.at(-1);
   selectAnnotation(item);
   status('已添加' + annotationLabel(item));
 }
 
-ui.paper.addEventListener('click', (event) => {
+ui.document.addEventListener('click', (event) => {
+  const frame = view?.frameAt(event.target);
   const clicked = event.target.closest('[data-annotation-id]');
-  if (!viewport || (!clicked && (selectedRange() || ui.marks.classList.contains('drawing')))) return;
-  ui.marks.classList.add('hit-testing');
+  if (!frame?.viewport || (!clicked && (selectedRange() || frame.marks.classList.contains('drawing')))) return;
+  frame.marks.classList.add('hit-testing');
   const hits = new Set(document.elementsFromPoint(event.clientX, event.clientY)
     .map((element) => element.closest('[data-annotation-id]')?.dataset.annotationId)
     .filter(Boolean));
-  ui.marks.classList.remove('hit-testing');
+  frame.marks.classList.remove('hit-testing');
   const ids = [...hits];
-  if (!ids.length) return;
   const index = ids.indexOf(state.selectedAnnotation?.id);
-  const item = pageAnnotations().find(({ id }) => id === ids[(index + 1) % ids.length]);
-  if (item) selectAnnotation(item);
+  const item = ids.length ? pageAnnotations(frame.number).find(({ id }) => id === ids[(index + 1) % ids.length]) : null;
+  selectAnnotation(item);
 });
 
-ui.marks.addEventListener('keydown', (event) => {
+ui.document.addEventListener('keydown', (event) => {
   if (!['Enter', ' '].includes(event.key)) return;
-  const item = pageAnnotations().find(({ id }) => id === event.target.dataset.annotationId);
+  const frame = view?.frameAt(event.target);
+  if (!frame) return;
+  const item = pageAnnotations(frame.number).find(({ id }) => id === event.target.dataset.annotationId);
   if (!item) return;
   event.preventDefault();
   selectAnnotation(item);
 });
 
-ui.marks.onpointerdown = (event) => {
-  if (!viewport || !ui.marks.classList.contains('drawing') || event.button !== 0 || gesture ||
+ui.document.addEventListener('pointerdown', (event) => {
+  const frame = view?.frameAt(event.target);
+  if (!frame?.viewport || !frame.marks.classList.contains('drawing') || event.button !== 0 || gesture ||
     event.target.closest('[data-annotation-id]')) return;
   document.getSelection().removeAllRanges();
-  const from = localPoint(event);
+  const { viewport, marks, number } = frame;
+  const from = localPoint(event, frame);
   const kind = state.tool;
   if (kind === 'note') {
     const size = Math.min(23 * viewport.scale, viewport.width, viewport.height);
@@ -704,24 +725,26 @@ ui.marks.onpointerdown = (event) => {
     ui['note-text'].value = '';
     noteDialog.onclose = () => {
       const text = ui['note-text'].value.trim();
-      if (noteDialog.returnValue === 'save' && text) addMark('note', rect, { text });
+      if (noteDialog.returnValue === 'save' && text) addMarks([makeMark(number, 'note', rect, { text })]);
     };
     noteDialog.showModal();
     return;
   }
-  ui.marks.setPointerCapture(event.pointerId);
-  const preview = drawingGroup(kind);
-  ui.marks.querySelector('svg').append(preview);
-  gesture = { kind, from, preview, pointerId: event.pointerId };
-};
+  marks.setPointerCapture(event.pointerId);
+  const color = kind === 'highlight' ? state.color : undefined;
+  const preview = drawingGroup(kind, color);
+  marks.querySelector('svg').append(preview);
+  gesture = { frame, kind, from, color, preview, pointerId: event.pointerId };
+});
 document.addEventListener('pointermove', (event) => {
   if (gesture?.pointerId !== event.pointerId) return;
-  drawMark(gesture.preview, gesture.kind, gesture.from, localPoint(event));
+  drawMark(gesture.preview, gesture.kind, gesture.from, localPoint(event, gesture.frame));
 });
 document.addEventListener('pointerup', (event) => {
   if (gesture?.pointerId !== event.pointerId) return;
-  const to = localPoint(event);
-  const { kind, from } = gesture;
+  const { kind, from, frame, color } = gesture;
+  const { viewport } = frame;
+  const to = localPoint(event, frame);
   cancelGesture();
   const dx = Math.abs(from[0] - to[0]);
   const dy = Math.abs(from[1] - to[1]);
@@ -729,10 +752,11 @@ document.addEventListener('pointerup', (event) => {
   if (kind === 'line' ? Math.hypot(dx, dy) < 4 : dx < 4 || dy < 4) return;
   if (kind === 'line') {
     const line = [...viewport.convertToPdfPoint(...from), ...viewport.convertToPdfPoint(...to)];
-    addMark(kind, rect, { line });
+    addMarks([makeMark(frame.number, kind, rect, { line })]);
   } else {
-    addMark(kind, rect);
+    addMarks([makeMark(frame.number, kind, rect, { color })]);
   }
+  view.refresh();
 });
 document.addEventListener('pointercancel', (event) => {
   if (gesture?.pointerId === event.pointerId) cancelGesture();
@@ -758,11 +782,12 @@ ui.save.onclick = async () => {
     const snapshot = changes();
     const layout = structuredClone(source.layout);
     const annotations = structuredClone(state.annotations);
+    const annotationEdits = structuredClone([...source.annotationEdits.values()]);
     const ocr = structuredClone(new Map([...source.ocr].filter(([, result]) => !result.native && result.text.trim())));
     const outline = source.outlineRevision ? structuredClone(source.outline) : undefined;
     const fontBytes = ocr.size ? new Uint8Array(await (await fetch(ocrFontUrl)).arrayBuffer()) : undefined;
     const contents = snapshot === source.originalState ? source.bytes
-      : await exportPdf(source.bytes, layout, annotations, ocr, fontBytes, outline);
+      : await exportPdf(source.bytes, layout, annotations, ocr, fontBytes, outline, annotationEdits);
     const name = source.name.replace(/\.pdf$/i, '') + ' - 风雅颂.pdf';
     if (window.airsDesktop) {
       if (await window.airsDesktop.exportFile(name, contents, 'pdf')) {
@@ -785,6 +810,7 @@ ui.save.onclick = async () => {
 function replaceOcrResult(source, number, result) {
   const previous = source.ocr.get(number);
   source.ocr.set(number, result);
+  view.refreshText(number);
   if ((!result.native && result.text) || (previous && !previous.native && previous.text)) {
     state.ocrRevision++;
     updateDirty();
@@ -851,7 +877,6 @@ async function recognizePages(all, { exportMarkdown = false } = {}) {
     ui['close-ocr'].hidden = false;
     controls();
     showText();
-    void renderText();
   }
   if (exportMarkdown && !job.signal.aborted && report && !report.failed.length && dialog.open) dialog.close();
   return job.signal.aborted ? null : report;
@@ -879,7 +904,6 @@ ui['ocr-result'].oninput = () => {
   replaceOcrResult(state.source, number, { ...result, text });
   ui['export-text'].disabled = !text.trim();
 };
-ui['ocr-result'].onchange = () => { void renderText(); };
 
 ui['export-md'].onclick = async () => {
   const source = state.source;
@@ -934,7 +958,6 @@ ui.rotate.onclick = () => editPage(0);
 ui['move-up'].onclick = () => editPage(-1);
 ui['move-down'].onclick = () => editPage(1);
 function stopZoom() {
-  clearTimeout(zoomTimer);
   cancelAnimationFrame(zoomFrame);
   zoomFrame = null;
   wheelZoom = null;
@@ -942,34 +965,13 @@ function stopZoom() {
 
 ui.fit.onclick = () => {
   stopZoom();
-  state.zoom = null;
-  ui.stage.scrollTo(0, 0);
-  void renderPage();
+  view?.fit();
 };
 
 function previewZoom(multiplier, x, y) {
-  if (!viewport) return;
-  const previous = state.zoom ?? viewport.scale;
-  const next = Math.max(0.15, Math.min(4, previous * multiplier));
-  if (next === previous) return;
-  const paper = ui.paper.getBoundingClientRect();
-  const anchorX = Math.max(paper.left, Math.min(paper.right, x));
-  const anchorY = Math.max(paper.top, Math.min(paper.bottom, y));
-  const fractionX = (anchorX - paper.left) / paper.width;
-  const fractionY = (anchorY - paper.top) / paper.height;
-  state.zoom = next;
-  renderId++;
-  canvasTask?.cancel();
+  cancelGesture();
   closeSelectionMenu();
-  const factor = next / viewport.scale;
-  ui['paper-content'].style.transform = 'scale(' + factor + ')';
-  sizePaper(viewport.width * factor, viewport.height * factor);
-  const nextPaper = ui.paper.getBoundingClientRect();
-  ui.stage.scrollBy(nextPaper.left + nextPaper.width * fractionX - anchorX,
-    nextPaper.top + nextPaper.height * fractionY - anchorY);
-  ui.fit.textContent = Math.round(next * 100) + '%';
-  clearTimeout(zoomTimer);
-  zoomTimer = setTimeout(() => { void renderPage({ keepVisible: true }); }, 125);
+  view?.zoom(multiplier, x, y);
 }
 
 function buttonZoom(factor) {
@@ -980,7 +982,7 @@ function buttonZoom(factor) {
 ui['zoom-in'].onclick = () => buttonZoom(1.25);
 ui['zoom-out'].onclick = () => buttonZoom(0.8);
 ui.stage.addEventListener('wheel', (event) => {
-  if (!viewport || !(event.ctrlKey || event.metaKey)) return;
+  if (!view || !(event.ctrlKey || event.metaKey)) return;
   event.preventDefault();
   const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? ui.stage.clientHeight : 1;
   wheelZoom = {
@@ -999,6 +1001,15 @@ ui.stage.addEventListener('wheel', (event) => {
 for (const button of modes) {
   if (button.dataset.mode === 'annotate') button.onmousedown = (event) => event.preventDefault();
   button.onclick = () => setMode(button.dataset.mode);
+}
+for (const button of toolMenus) {
+  button.onmousedown = (event) => event.preventDefault();
+  button.onclick = () => {
+    const menu = button.dataset.toolMenu;
+    showToolMenu(menu);
+    if (menu === 'highlight') setTool('text');
+    else if (!byId(button.getAttribute('aria-controls')).querySelector(`[data-tool="${state.tool}"]`)) setTool('select');
+  };
 }
 for (const button of tools) {
   if (button !== textHighlight) button.onclick = () => setTool(button.dataset.tool);
@@ -1026,7 +1037,15 @@ window.addEventListener('beforeunload', (event) => {
   event.returnValue = '';
 });
 document.addEventListener('keydown', (event) => {
-  if (ui['note-dialog'].open || ui['ocr-dialog'].open || /^(BUTTON|INPUT|SELECT|TEXTAREA)$/.test(event.target.tagName)) return;
+  if (event.defaultPrevented || ui['note-dialog'].open || ui['ocr-dialog'].open ||
+    event.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+  if (['Backspace', 'Delete'].includes(event.key) && editableAnnotation(state.selectedAnnotation) && !selectedRange() && !event.repeat) {
+    event.preventDefault();
+    removeAnnotation(state.selectedAnnotation);
+    return;
+  }
+  if (event.key === 'Escape' && state.selectedAnnotation) selectAnnotation(null);
+  if (event.target.closest?.('button')) return;
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'o') {
     event.preventDefault();
     ui.file.click();
@@ -1036,17 +1055,4 @@ document.addEventListener('keydown', (event) => {
     goTo(state.index + 1);
   }
 });
-let resizeTimer;
-let fitResizePending = false;
-function scheduleFitResize() {
-  if (!state.source || state.zoom) return;
-  clearTimeout(resizeTimer);
-  fitResizePending = true;
-  resizeTimer = setTimeout(() => {
-    if (selectedRange()) return;
-    fitResizePending = false;
-    if (!state.zoom) void renderPage({ keepVisible: true });
-  }, 120);
-}
-new ResizeObserver(scheduleFitResize).observe(ui.stage);
 controls();
