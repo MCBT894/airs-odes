@@ -20,6 +20,7 @@ function createWindow() {
     minWidth: 720,
     minHeight: 540,
     backgroundColor: '#f5f2eb',
+    icon: join(root, 'brand', 'airs-odes.png'),
     webPreferences: {
       preload: join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -27,6 +28,7 @@ function createWindow() {
       nodeIntegration: false,
     },
   });
+  window.webContents.setZoomMode('disabled');
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (event) => event.preventDefault());
   window.webContents.on('will-attach-webview', (event) => event.preventDefault());
@@ -57,14 +59,15 @@ ipcMain.handle('airs:releases', (event) => {
 
 ipcMain.handle('airs:export', async (event, name, bytes, extension) => {
   assertReader(event);
-  if (!['pdf', 'txt'].includes(extension) || typeof name !== 'string' ||
+  const formats = { pdf: 'PDF', txt: '纯文本', md: 'Markdown' };
+  if (!Object.hasOwn(formats, extension) || typeof name !== 'string' ||
       /[\\/\u0000-\u001f]/.test(name) || !ArrayBuffer.isView(bytes) ||
       bytes.byteLength === 0 || bytes.byteLength > 512 * 1024 * 1024) {
     throw new Error('无效的导出文件');
   }
   const { canceled, filePath } = await dialog.showSaveDialog(BrowserWindow.fromWebContents(event.sender), {
     defaultPath: name,
-    filters: [{ name: extension === 'pdf' ? 'PDF' : '纯文本', extensions: [extension] }],
+    filters: [{ name: formats[extension], extensions: [extension] }],
   });
   if (canceled) return false;
   await writeFile(filePath, bytes, { flag: 'wx' }).catch((error) => {

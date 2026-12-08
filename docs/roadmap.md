@@ -6,9 +6,10 @@
 
 | 方案 | 许可证 | 决策 |
 | --- | --- | --- |
-| [Mozilla PDF.js](https://github.com/mozilla/pdf.js) | Apache-2.0 | 采用其渲染、缩略图和 PDF 批注读取能力。后续可在画布上增加文字层实现选择与搜索。 |
-| [pdf-lib](https://github.com/Hopding/pdf-lib#limitations) | MIT | 用于导出页面旋转、排序及批注。现有正文编辑和加密文档支持需单独评估。 |
-| [Tesseract.js](https://github.com/naptha/tesseract.js) | Apache-2.0 | 用 Web Worker 对当前页的位图离线识别，随包分发简中和英文模型。 |
+| [Mozilla PDF.js](https://github.com/mozilla/pdf.js) | Apache-2.0 | 用于渲染、缩略图、批注读取和可选择文字层。 |
+| [pdf-lib](https://github.com/Hopding/pdf-lib#limitations) | MIT | 用于导出页面旋转、排序、批注及 OCR 文字层。现有正文编辑和加密文档支持需单独评估。 |
+| [Tesseract.js](https://github.com/naptha/tesseract.js) | Apache-2.0 | 用可复用的 Web Worker 离线识别扫描页，随包分发简中和英文模型。 |
+| [Microsoft MarkItDown](https://github.com/microsoft/markitdown) | MIT | 参考其面向内容的 Markdown 输出。风雅颂使用现有 PDF 文字与本地 OCR 结果生成 Markdown。 |
 | [OCRmyPDF](https://github.com/ocrmypdf/OCRmyPDF) | MPL-2.0 | 可搜索 PDF、批量任务和图像预处理的参考，集成前评估桌面分发依赖和任务取消。 |
 | [MuPDF](https://github.com/ArtifexSoftware/mupdf) | AGPL-3.0 或商业授权 | 可评估原生性能和高级 PDF 能力，集成前审查再分发条件。 |
 | [SumatraPDF](https://github.com/sumatrapdfreader/sumatrapdf) | (A)GPLv3，部分代码为 BSD | 参考轻量阅读与导航交互，定位以 Windows 阅读器为主。 |
@@ -18,9 +19,11 @@
 ## 里程碑与验收
 
 1. **0.1 阅读与编辑预览**。PDF.js 渲染、缩略图、翻页与缩放。添加区域高亮和便签、旋转与换序、导出副本。简中与英文单页 OCR，导出文字。验证输出页序、方向、批注类型及中文内容。
-2. **0.2 阅读与批注增强**。增加可选择文字层、搜索、大纲、缩略图缓存、撤销/重做以及已有批注编辑。用文本型、扫描型、包含 CJK 字体和非零旋转的 PDF 验证。
-3. **0.3 OCR 与页面编辑扩展**。增加可取消的多页队列、扫描方向与倾斜处理、可搜索 PDF 导出。再扩展合并、拆分、删除及插入页面。用页框、旋转、表单及书签样例做导出与互操作验收。
-4. **正式发行**。验证 macOS、Windows、Linux 安装和卸载。配置 macOS Developer ID 签名与公证、Windows Authenticode 签名和签名更新清单。接入显式下载与安装的应用内更新，验证从上一个正式版本升级以及更新失败时能够继续使用。
+2. **0.2 文字层与整本 OCR**。增加选择文字和批注、可停止的多页识别、可搜索 PDF 与 Markdown 导出。用中英文扫描样例验证校订文字回写，并用 120 页样例验证停止后继续识别。
+3. **0.2.1 缩放与大纲**。增加捏合与组合键滚轮缩放，支持从所选文字创建大纲、拖拽调整层级和顺序，并将结构写入 PDF。
+4. **0.2.2 批注模式**。统一高亮、便签和绘图工具，支持从整份文档的批注列表跨页定位。新增线条、圆框和方框可随 PDF 副本导出。
+5. **0.3 阅读与页面编辑扩展**。增加应用内搜索、撤销与重做、已有批注编辑和扫描纠偏。再扩展合并、拆分、删除与插入页面。用页框、旋转、表单和书签样例做互操作验收。
+6. **正式发行**。验证 macOS、Windows、Linux 安装和卸载。配置 macOS Developer ID 签名与公证、Windows Authenticode 签名和签名更新清单。接入显式下载与安装的应用内更新，验证从上一个正式版本升级以及更新失败时能够继续使用。
 
 ## 发行流程
 

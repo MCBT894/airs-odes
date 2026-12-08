@@ -5,24 +5,25 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' blob:; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="theme-color" content="#f6f3eb">
+  <link rel="icon" type="image/png" href="/brand/airs-odes.png">
   <title>风雅颂 · Airs &amp; Odes</title>
   <script type="module" src="/src/main.js"></script>
 </head>
 <body>
   <header class="topbar">
-    <div class="brand"><span class="seal" aria-hidden="true">風</span><div><strong>风雅颂</strong><small>AIRS &amp; ODES</small></div></div>
+    <div class="brand"><img class="brand-icon" src="/brand/airs-odes.png" alt=""><div><strong>风雅颂</strong><small>AIRS &amp; ODES</small></div></div>
     <div class="titleblock"><span id="filename">PDF 工作台</span><span id="dirty" hidden>未保存</span></div>
     <div class="file-actions">
       <button id="releases" type="button" class="quiet">版本与下载</button>
       <button data-open type="button">打开 PDF</button>
+      <button id="export-md" type="button" data-doc>导出 Markdown</button>
       <button id="save" type="button" class="primary" data-doc>导出副本</button>
     </div>
   </header>
   <div class="toolbar" aria-label="阅读器工具">
     <div class="tool-group" aria-label="阅读模式">
       <button data-mode="read" data-doc type="button" aria-pressed="true">阅读</button>
-      <button data-mode="highlight" data-doc type="button" aria-pressed="false">区域高亮</button>
-      <button data-mode="note" data-doc type="button" aria-pressed="false">便签</button>
+      <button data-mode="annotate" data-doc type="button" aria-pressed="false" aria-expanded="false" aria-controls="annotation-tools">批注</button>
     </div>
     <div class="tool-group" aria-label="页面操作">
       <button id="rotate" data-doc type="button" title="顺时针旋转当前页">旋转</button>
@@ -35,37 +36,62 @@
       <button id="zoom-in" data-doc type="button" aria-label="放大">＋</button>
     </div>
   </div>
+  <div id="annotation-tools" class="toolbar annotation-tools" hidden>
+    <div class="tool-group" role="group" aria-label="批注工具">
+      <button data-tool="select" type="button" aria-pressed="true">选择</button>
+      <button data-tool="highlight" type="button" aria-pressed="false">区域高亮</button>
+      <button data-tool="note" type="button" aria-pressed="false">便签</button>
+      <button data-tool="text" type="button" aria-pressed="false">高亮所选文字</button>
+      <button data-tool="line" type="button" aria-pressed="false">线条</button>
+      <button data-tool="circle" type="button" aria-pressed="false">圆框</button>
+      <button data-tool="square" type="button" aria-pressed="false">方框</button>
+    </div>
+  </div>
   <div class="workbench">
     <aside class="shelf" aria-label="页面导航">
-      <h2>页面 <span id="page-count">0</span></h2>
+      <div class="shelf-tabs" role="group" aria-label="页面导航">
+        <button id="pages-tab" type="button" aria-controls="pages" aria-pressed="true">页面 <span id="page-count">0</span></button>
+        <button id="outline-tab" type="button" aria-controls="outline-panel" aria-pressed="false" data-doc>大纲</button>
+      </div>
       <div id="pages" class="pages"></div>
+      <div id="outline-panel" class="outline-panel" aria-label="PDF 大纲" hidden></div>
     </aside>
     <main id="stage" class="stage">
       <section id="welcome" class="welcome" aria-label="打开文档">
-        <div class="paper-stack" aria-hidden="true"><div class="sheet"><span>風</span><i></i><i></i><i></i></div></div>
+        <img class="welcome-logo" src="/brand/airs-odes.png" alt="">
         <h1>风雅颂</h1>
         <p>拖入一份 PDF，开始阅读、批注或识别文字。</p>
         <button data-open type="button" class="primary">选择 PDF</button>
       </section>
       <section id="document" class="document" aria-label="当前 PDF 页面" hidden>
-        <div id="paper" class="paper"><div id="marks" class="marks"></div></div>
+        <div id="paper" class="paper">
+          <div id="paper-content" class="paper-content">
+            <div id="text-layer" class="textLayer"></div>
+            <div id="marks" class="marks"></div>
+          </div>
+        </div>
       </section>
     </main>
     <aside class="inspector" aria-label="文档工具">
-      <section>
-        <h2>批注</h2>
-        <div id="notes" class="notes"><p>打开 PDF 后查看本页批注。</p></div>
+      <div class="inspector-tabs" role="group" aria-label="文档工具">
+        <button id="notes-tab" type="button" aria-controls="notes" aria-pressed="true">批注</button>
+        <button id="ocr-tab" type="button" aria-controls="ocr-panel" aria-pressed="false">文字识别</button>
+      </div>
+      <section id="notes" class="notes" aria-labelledby="notes-tab">
+        <p>打开 PDF 后查看批注。</p>
       </section>
-      <section>
-        <h2>文字识别 <span>OCR</span></h2>
+      <section id="ocr-panel" aria-labelledby="ocr-tab" hidden>
         <label for="language">识别语言</label>
         <select id="language" data-doc>
           <option value="chi_sim+eng">简体中文 + English</option>
           <option value="chi_sim">简体中文</option>
           <option value="eng">English</option>
         </select>
-        <button id="recognize" type="button" data-doc>识别当前页</button>
-        <label for="ocr-result" id="ocr-label" hidden>识别结果</label>
+        <div class="ocr-actions">
+          <button id="recognize" type="button" data-doc>识别当前页</button>
+          <button id="recognize-all" type="button" data-doc>识别整本</button>
+        </div>
+        <label for="ocr-result" id="ocr-label" hidden>当前页识别结果</label>
         <textarea id="ocr-result" rows="7" hidden></textarea>
         <button id="export-text" type="button" hidden>导出文字</button>
       </section>
@@ -79,7 +105,21 @@
       <button id="next" type="button" data-doc aria-label="下一页">›</button>
     </div>
   </footer>
+  <div id="selection-menu" class="selection-menu" role="menu" aria-label="选中文本" hidden>
+    <button id="add-outline" type="button" role="menuitem">添加到大纲</button>
+  </div>
   <input id="file" type="file" accept=".pdf,application/pdf" hidden>
+  <dialog id="ocr-dialog" aria-labelledby="ocr-dialog-title">
+    <h2 id="ocr-dialog-title">识别整本</h2>
+    <p id="ocr-progress-state" role="status">正在准备 OCR…</p>
+    <progress id="ocr-progress" value="0" max="1" aria-label="识别进度"></progress>
+    <p id="ocr-progress-details" class="muted"></p>
+    <p id="ocr-progress-errors" hidden></p>
+    <div class="dialog-actions">
+      <button id="cancel-ocr" type="button">停止识别</button>
+      <button id="close-ocr" type="button" class="primary" hidden>关闭</button>
+    </div>
+  </dialog>
   <dialog id="note-dialog">
     <form method="dialog">
       <h2>添加便签</h2>

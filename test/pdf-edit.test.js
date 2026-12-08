@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName } from 'pdf-lib';
+import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFRawStream } from 'pdf-lib';
 import { exportPdf } from '../src/pdf-edit.js';
 
 test('export reorders and rotates pages without detaching PDF annotations', async () => {
@@ -26,4 +26,37 @@ test('export reorders and rotates pages without detaching PDF annotations', asyn
   assert.equal(String(annotation(second).get(PDFName.of('Subtype'))), '/Text');
   assert.equal(annotation(second).lookup(PDFName.of('Contents'), PDFHexString).decodeText(), '风雅颂 · note');
   assert.equal((await PDFDocument.load(source)).getPages()[0].getWidth(), 300);
+});
+
+test('export writes native shapes and preserves all quads of a text highlight', async () => {
+  const original = await PDFDocument.create();
+  original.addPage([300, 400]);
+  const line = [20, 40, 100, 40];
+  const quads = [[20, 140, 90, 140, 20, 130, 90, 130], [20, 120, 80, 120, 20, 110, 80, 110]];
+  const rect = [20, 50, 100, 110];
+  const bytes = await exportPdf(await original.save(), [{ number: 1, rotation: 90 }], [
+    { pageNumber: 1, kind: 'line', id: 'line', rect: line, line },
+    { pageNumber: 1, kind: 'circle', id: 'circle', rect },
+    { pageNumber: 1, kind: 'square', id: 'square', rect },
+    { pageNumber: 1, kind: 'text', id: 'text', rect: [20, 110, 90, 140], text: '两行文字', quads },
+  ]);
+  const output = await PDFDocument.load(bytes);
+  const [page] = output.getPages();
+  const entries = page.node.lookup(PDFName.of('Annots'), PDFArray);
+  assert.equal(page.getRotation().angle, 90);
+  assert.equal(entries.size(), 4);
+  for (const [index, subtype] of ['Line', 'Circle', 'Square'].entries()) {
+    const annotation = entries.lookup(index, PDFDict);
+    assert.equal(String(annotation.get(PDFName.of('Subtype'))), '/' + subtype);
+    const appearance = annotation.lookup(PDFName.of('AP'), PDFDict).lookup(PDFName.of('N'), PDFRawStream);
+    assert.equal(String(appearance.dict.get(PDFName.of('BBox'))), String(annotation.get(PDFName.of('Rect'))));
+    if (subtype === 'Line') {
+      assert.equal(String(annotation.get(PDFName.of('L'))), '[ 20 40 100 40 ]');
+      assert.equal(String(annotation.get(PDFName.of('Rect'))), '[ 18 38 102 42 ]');
+    }
+  }
+  const highlight = entries.lookup(3, PDFDict);
+  assert.equal(String(highlight.get(PDFName.of('Subtype'))), '/Highlight');
+  assert.equal(highlight.lookup(PDFName.of('QuadPoints'), PDFArray).size(), 16);
+  assert.equal(highlight.lookup(PDFName.of('Contents'), PDFHexString).decodeText(), '两行文字');
 });

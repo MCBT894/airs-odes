@@ -1,6 +1,7 @@
-import { AnnotationMode, getDocument, GlobalWorkerOptions } from 'pdfjs-dist';
+import { AnnotationMode, getDocument, GlobalWorkerOptions, TextLayer } from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { normalizeRotation } from './pdf-edit.js';
+import { positionedLines } from './ocr-model.js';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 const assets = new URL('./vendor/', document.baseURI);
@@ -17,7 +18,7 @@ export function loadPdf(data) {
 
 export function paint(page, canvas, scale, rotation, options = {}) {
   const viewport = page.getViewport({ scale, rotation: normalizeRotation(page.rotate + rotation) });
-  const pixelRatio = Math.min(options.pixelRatio ?? 1, Math.sqrt(12_000_000 / (viewport.width * viewport.height)));
+  const pixelRatio = Math.min(options.pixelRatio ?? 1, Math.sqrt((options.pixelLimit ?? 12_000_000) / (viewport.width * viewport.height)));
   canvas.width = Math.max(1, Math.round(viewport.width * pixelRatio));
   canvas.height = Math.max(1, Math.round(viewport.height * pixelRatio));
   canvas.style.width = viewport.width + 'px';
@@ -29,23 +30,20 @@ export function paint(page, canvas, scale, rotation, options = {}) {
   return { viewport, task };
 }
 
-export async function recognize(page, rotation, language, logger) {
-  const { createWorker } = await import('tesseract.js');
-  const base = new URL('ocr/', assets).href;
-  const canvas = document.createElement('canvas');
-  await paint(page, canvas, 2.7, rotation).task.promise;
-  const worker = await createWorker(language.split('+'), 1, {
-    workerPath: base + 'worker.min.js',
-    corePath: base,
-    langPath: base.slice(0, -1),
-    workerBlobURL: false,
-    cacheMethod: 'none',
-    logger,
-  });
-  try {
-    const result = await worker.recognize(canvas);
-    return result.data.text.trim();
-  } finally {
-    await worker.terminate();
+export function buildTextLayer(page, viewport, container, result) {
+  container.style.setProperty('--total-scale-factor', viewport.scale * viewport.userUnit);
+  let textContentSource = page.streamTextContent();
+  if (result?.text && !result.native) {
+    const items = positionedLines(result).flatMap((line) => line.map(({ text, box }, index) => {
+      const [x, y, rightX, rightY, topX, topY] = box;
+      const width = Math.hypot(rightX - x, rightY - y);
+      const height = Math.hypot(topX - x, topY - y);
+      return {
+        str: text, dir: 'ltr', width, height, fontName: 'ocr', hasEOL: index === line.length - 1,
+        transform: [rightX - x, rightY - y, topX - x, topY - y, x, y],
+      };
+    }));
+    textContentSource = { items, styles: { ocr: { fontFamily: 'sans-serif', ascent: 1 } }, lang: null };
   }
+  return new TextLayer({ textContentSource, viewport, container });
 }

@@ -21,6 +21,7 @@ for (const name of ['tesseract-core-lstm.wasm.js', 'tesseract-core-simd-lstm.was
   await cp(join(core, name), join(ocr, name));
 }
 await cp(join(core, 'LICENSE'), join(ocr, 'Tesseract-core-LICENSE'));
+await cp('src/assets/NOTICE.md', join(ocr, 'GLYPHLESS-FONT-NOTICE.md'));
 const models = ['eng', 'chi_sim'];
 for (const lang of models) {
   const filename = lang + '.traineddata.gz';

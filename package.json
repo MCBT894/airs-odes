@@ -1,6 +1,6 @@
 {
   "name": "airs-odes",
-  "version": "0.1.0",
+  "version": "0.2.2",
   "description": "风雅颂 · Airs & Odes, a local-first PDF reader",
   "author": "MCBT894",
   "license": "MIT",
@@ -32,6 +32,7 @@
   "build": {
     "appId": "io.github.mcbt894.airsodes",
     "productName": "Airs & Odes",
+    "icon": "public/brand/airs-odes.png",
     "artifactName": "airs-odes-${version}-${os}-${arch}.${ext}",
     "directories": { "output": "release" },
     "files": ["dist/**/*", "desktop/**/*", "LICENSE"],
