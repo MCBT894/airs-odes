@@ -64,6 +64,14 @@ button:disabled, select:disabled { opacity: .46; cursor: default; }
 .annotation-tools button[aria-expanded="true"] { background: #e7e5f4; color: var(--ink); }
 .annotation-tools .icon-tool { display: grid; place-items: center; width: 32px; height: 32px; padding: 5px; }
 .icon-tool svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
+.shape-style, .shape-field, .shape-types { display: flex; align-items: center; gap: 5px; }
+.shape-style { margin-inline-start: 4px; padding-inline-start: 8px; border-inline-start: 1px solid var(--line); gap: 10px; white-space: nowrap; }
+.shape-field { margin: 0; font-size: 11px; }
+.shape-field input { border: 1px solid var(--line); border-radius: 5px; background: var(--surface); color: inherit; font: inherit; height: 27px; }
+.shape-field input[type="color"] { width: 31px; padding: 2px 3px; cursor: pointer; }
+.shape-field input[type="number"] { width: 47px; padding-inline: 5px 1px; }
+.shape-types { gap: 2px; }
+.shape-types .icon-tool { width: 28px; }
 .annotation-tools .swatch { display: grid; place-items: center; width: 25px; height: 28px; padding: 2px; }
 .swatch::before { content: ''; width: 13px; height: 13px; border-radius: 50%; background: rgb(var(--swatch)); border: 1px solid #25233726; }
 .tool-group .swatch[aria-pressed="true"] { border-color: #b6addc; }
@@ -115,13 +123,20 @@ h2 span { color: var(--muted); margin-left: 6px; font-size: 11px; }
 .marks { position: absolute; inset: 0; pointer-events: none; }
 .marks.drawing { cursor: crosshair; touch-action: none; pointer-events: auto; }
 .annotation-layer { display: block; width: 100%; height: 100%; pointer-events: none; }
-.mark :is(rect, ellipse, line) { fill: none; stroke: #5b4aa0; stroke-width: 2; }
+.mark :is(rect, ellipse, line, path) { fill: none; stroke: #5b4aa0; stroke-width: 2; }
 .mark:is(.highlight, .text) rect { fill: rgb(var(--highlight-color, 255 201 54) / .4); stroke: none; }
 .mark.note rect { fill: #ffda69; stroke: #b78d2b; stroke-width: 1; }
 .mark text { fill: #553b00; text-anchor: middle; dominant-baseline: central; }
-.mark.imported :is(rect, ellipse, line) { stroke: transparent; fill: none; }
-.mark .line-hit { fill: none; stroke: transparent; stroke-width: 12; }
-.marks:is([data-tool="select"], .drawing, .hit-testing) [data-annotation-id] :is(rect, ellipse, line) {
+.mark .shape-stroke {
+  stroke: rgb(var(--shape-color));
+  stroke-width: var(--shape-width);
+  stroke-dasharray: var(--shape-dash, none);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.mark.imported :is(rect, ellipse, line, path) { stroke: transparent; fill: none; }
+.mark :is(.shape-hit, .line-hit) { fill: none; stroke: transparent; stroke-width: max(12px, calc(var(--shape-width, 2px) + 8px)); stroke-dasharray: none; }
+.marks:is([data-tool="select"], .drawing, .hit-testing) [data-annotation-id] :is(rect, ellipse, line, path) {
   pointer-events: stroke;
   cursor: pointer;
 }
@@ -129,10 +144,16 @@ h2 span { color: var(--muted); margin-left: 6px; font-size: 11px; }
   pointer-events: all;
 }
 .marks:is([data-tool="select"], .hit-testing) .imported:is(.circle, .square) :is(ellipse, rect) { pointer-events: all; }
-.mark:is([aria-pressed="true"], :focus-visible) :is(rect, ellipse, line):not(.line-hit) {
+.mark:not(.shape):is([aria-pressed="true"], :focus-visible) :is(rect, ellipse, line) {
   stroke: #5345a3;
   stroke-width: 2.5;
   filter: drop-shadow(0 0 2px #fff);
+}
+.mark.shape:is([aria-pressed="true"], :focus-visible) .shape-stroke:not(.shape-hit) {
+  filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 2px #5345a3);
+}
+.mark.shape.imported:is([aria-pressed="true"], :focus-visible) :is(rect, ellipse, line, path):not(.shape-hit) {
+  stroke: rgb(var(--shape-color, 83 69 163));
 }
 .notes > p { margin: 0; color: var(--muted); line-height: 1.6; }
 .notes-page { color: var(--muted); margin: 9px 5px 4px; font-size: 11px; }

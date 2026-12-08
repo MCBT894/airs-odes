@@ -5,9 +5,9 @@ import { createContinuousView } from './continuous-view.js';
 import { runOcr } from './ocr-queue.js';
 import { createOutlinePanel } from './outline-panel.js';
 import { destinationPoint, readPdfOutline } from './pdf-outline.js';
-import { createMarkdown } from './markdown.js';
 import { annotationLabel, drawingGroup, drawMark, readAnnotations } from './annotation-layer.js';
 import { colorCss, defaultHighlightColor, highlightColors, isHighlight } from './annotation-colors.js';
+import { defaultStroke, isShape } from './shape-style.js';
 import ocrFontUrl from './assets/ocr-glyphless.ttf?url&no-inline';
 
 const byId = (id) => document.getElementById(id);
@@ -19,14 +19,17 @@ const ui = Object.fromEntries([
   'ocr-dialog', 'ocr-dialog-title', 'ocr-progress', 'ocr-progress-state', 'ocr-progress-details',
   'ocr-progress-errors', 'cancel-ocr', 'close-ocr', 'pages-tab', 'outline-tab',
   'outline-panel', 'selection-menu', 'add-outline', 'notes-tab', 'ocr-tab', 'ocr-panel',
+  'shape-color', 'shape-width',
 ].map((id) => [id, byId(id)]));
 const modes = [...document.querySelectorAll('[data-mode]')];
 const tools = [...document.querySelectorAll('[data-tool]')];
 const toolMenus = [...document.querySelectorAll('[data-tool-menu]')];
+const strokeTypes = [...document.querySelectorAll('[data-stroke-type]')];
 const textHighlight = tools.find((button) => button.dataset.tool === 'text');
 const documentControls = [...document.querySelectorAll('[data-doc]')];
 const state = {
   source: null, index: 0, mode: 'read', tool: 'select', color: defaultHighlightColor, annotations: [], selectedAnnotation: null, editing: false,
+  shapeStroke: defaultStroke,
   ocrJob: null, saving: false, dirty: false, ocrRevision: 0,
 };
 let view;
@@ -120,6 +123,7 @@ function controls() {
     ui[id].disabled = !count || Boolean(state.ocrJob) || state.saving;
   }
   updateSelection();
+  updateShapeStrokeControls();
   ui.dirty.hidden = !state.dirty;
   ui['page-count'].textContent = count;
   ui['page-number'].textContent = count ? (state.index + 1) + ' / ' + count : '— / —';
@@ -136,7 +140,7 @@ function setMode(mode) {
     if (button.dataset.mode === 'annotate') button.setAttribute('aria-expanded', String(annotate));
   }
   if (annotate) showInspector('notes');
-  showToolMenu('selection');
+  showToolMenu(annotate && isShape(state.selectedAnnotation?.kind) ? 'shapes' : 'selection');
   setTool('select');
 }
 
@@ -250,6 +254,7 @@ function importedAnnotations(number) {
   return (pdfAnnotations.get(number) ?? []).flatMap((item) => {
     const edit = annotationEdits.get(item.id);
     if (!edit) return [item];
+    if (edit.stroke) return [{ ...item, stroke: edit.stroke, drawnByPdf: false }];
     return edit.color ? [{ ...item, color: edit.color, drawnByPdf: false }] : [];
   });
 }
@@ -260,12 +265,12 @@ function pageAnnotations(number) {
 }
 
 function editableAnnotation(item) {
-  return item && (!item.imported || item.ref || Number.isInteger(item.directHighlight));
+  return item && (!item.imported || item.ref || Number.isInteger(item.directHighlight) || Number.isInteger(item.directShape));
 }
 
-function editImported(item, color) {
-  const { pageNumber, ref, directHighlight, rect } = item;
-  state.source.annotationEdits.set(item.id, { pageNumber, ref, directHighlight, rect, color });
+function editImported(item, changes = {}) {
+  const { pageNumber, ref, directHighlight, directShape, rect, kind, line } = item;
+  state.source.annotationEdits.set(item.id, { pageNumber, ref, directHighlight, directShape, rect, kind, line, ...changes });
   state.source.pdf.annotationStorage.setValue(item.pdfId, { noView: true, noPrint: true });
   view.repaint(item.pageNumber);
 }
@@ -298,7 +303,12 @@ function selectAnnotation(item, { locate = false } = {}) {
   state.selectedAnnotation = item;
   updateAnnotationSelection();
   updateSelection();
+  updateShapeStrokeControls();
   if (!item) return;
+  if (state.mode === 'annotate' && isShape(item.kind)) {
+    showToolMenu('shapes');
+    if (!isShape(state.tool)) setTool('select');
+  }
   if (!locate) {
     showInspector('notes');
     if (!annotationElement(ui.notes, item.id)) showNotes();
@@ -315,7 +325,13 @@ function loadPageAnnotations(source, number) {
   if (!source.annotationLoads.has(number)) {
     const task = source.pdf.getPage(number).then((page) => {
       if (source === state.source) view.measure(page);
-      return readAnnotations(page);
+      return readAnnotations(page, async (pageNumber) => {
+        source.shapeMetadata ??= import('./pdf-shapes.js').then(({ readPdfShapes }) => readPdfShapes(source.bytes)).catch((error) => {
+          console.error('PDF shape metadata:', error);
+          return new Map();
+        });
+        return (await source.shapeMetadata).get(pageNumber);
+      });
     }).then((items) => {
       source.pdfAnnotations.set(number, items);
     }).catch(() => { source.annotationReadFailed = true; });
@@ -393,7 +409,7 @@ const swatches = highlightColors.map(([label, color]) => {
     state.color = color;
     const item = state.selectedAnnotation;
     if (editableAnnotation(item) && isHighlight(item) && !selectedRange()) {
-      if (item.imported) editImported(item, color);
+      if (item.imported) editImported(item, { color });
       else item.color = color;
       state.selectedAnnotation = { ...item, color };
       view.refreshMarks(item.pageNumber);
@@ -416,6 +432,44 @@ function updateSelection() {
     button.setAttribute('aria-pressed', String(colorCss(color) === colorCss(highlightColors[index][1])));
   });
 }
+
+function updateShapeStrokeControls() {
+  const { color, width, type } = state.selectedAnnotation?.stroke ?? state.shapeStroke;
+  ui['shape-color'].value = '#' + color.map((value) => Math.round(value * 255).toString(16).padStart(2, '0')).join('');
+  ui['shape-width'].value = width;
+  for (const button of strokeTypes) button.setAttribute('aria-pressed', String(button.dataset.strokeType === type));
+}
+
+function setShapeStroke(patch) {
+  const item = state.selectedAnnotation;
+  const previous = item?.stroke ?? state.shapeStroke;
+  const stroke = { ...previous, ...patch };
+  const changed = stroke.width !== previous.width || stroke.type !== previous.type || colorCss(stroke.color) !== colorCss(previous.color);
+  state.shapeStroke = stroke;
+  if (item?.stroke && editableAnnotation(item) && changed) {
+    if (item.imported) editImported(item, { stroke });
+    else item.stroke = stroke;
+    state.selectedAnnotation = { ...item, stroke };
+    view.refreshMarks(item.pageNumber);
+    updateDirty();
+    controls();
+    status('已更新' + annotationLabel(item) + '样式');
+  } else {
+    updateShapeStrokeControls();
+  }
+}
+
+ui['shape-color'].onchange = () => {
+  const hex = ui['shape-color'].value.slice(1);
+  setShapeStroke({ color: [0, 2, 4].map((index) => Number.parseInt(hex.slice(index, index + 2), 16) / 255) });
+};
+ui['shape-width'].onchange = () => {
+  const input = ui['shape-width'];
+  const width = input.valueAsNumber;
+  if (width >= Number(input.min) && width <= Number(input.max)) setShapeStroke({ width });
+  else updateShapeStrokeControls();
+};
+for (const button of strokeTypes) button.onclick = () => setShapeStroke({ type: button.dataset.strokeType });
 
 document.addEventListener('selectionchange', () => {
   updateSelection();
@@ -732,17 +786,19 @@ ui.document.addEventListener('pointerdown', (event) => {
   }
   marks.setPointerCapture(event.pointerId);
   const color = kind === 'highlight' ? state.color : undefined;
+  const stroke = isShape(kind) ? state.shapeStroke : undefined;
   const preview = drawingGroup(kind, color);
   marks.querySelector('svg').append(preview);
-  gesture = { frame, kind, from, color, preview, pointerId: event.pointerId };
+  gesture = { frame, kind, from, color, stroke, preview, pointerId: event.pointerId };
 });
 document.addEventListener('pointermove', (event) => {
   if (gesture?.pointerId !== event.pointerId) return;
-  drawMark(gesture.preview, gesture.kind, gesture.from, localPoint(event, gesture.frame));
+  const { preview, kind, from, stroke, frame } = gesture;
+  drawMark(preview, kind, from, localPoint(event, frame), { stroke, viewport: frame.viewport });
 });
 document.addEventListener('pointerup', (event) => {
   if (gesture?.pointerId !== event.pointerId) return;
-  const { kind, from, frame, color } = gesture;
+  const { kind, from, frame, color, stroke } = gesture;
   const { viewport } = frame;
   const to = localPoint(event, frame);
   cancelGesture();
@@ -752,9 +808,9 @@ document.addEventListener('pointerup', (event) => {
   if (kind === 'line' ? Math.hypot(dx, dy) < 4 : dx < 4 || dy < 4) return;
   if (kind === 'line') {
     const line = [...viewport.convertToPdfPoint(...from), ...viewport.convertToPdfPoint(...to)];
-    addMarks([makeMark(frame.number, kind, rect, { line })]);
+    addMarks([makeMark(frame.number, kind, rect, { line, stroke })]);
   } else {
-    addMarks([makeMark(frame.number, kind, rect, { color })]);
+    addMarks([makeMark(frame.number, kind, rect, { color, stroke })]);
   }
   view.refresh();
 });
@@ -913,6 +969,7 @@ ui['export-md'].onclick = async () => {
   state.saving = true;
   controls();
   try {
+    const { createMarkdown } = await import('./markdown.js');
     const contents = await createMarkdown(source, (page) => {
       status('正在整理 Markdown · ' + page + ' / ' + source.layout.length + ' 页');
     });
@@ -1012,7 +1069,11 @@ for (const button of toolMenus) {
   };
 }
 for (const button of tools) {
-  if (button !== textHighlight) button.onclick = () => setTool(button.dataset.tool);
+  if (button === textHighlight) continue;
+  button.onclick = () => {
+    if (isShape(button.dataset.tool)) selectAnnotation(null);
+    setTool(button.dataset.tool);
+  };
 }
 for (const button of document.querySelectorAll('[data-open]')) button.onclick = () => ui.file.click();
 ui.file.onchange = () => openFile(ui.file.files[0]);

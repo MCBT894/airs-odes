@@ -68,6 +68,21 @@
       <button data-tool="square" class="icon-tool" type="button" aria-pressed="false" aria-label="方框" title="方框">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="1"/></svg>
       </button>
+      <div id="shape-style" class="shape-style" role="group" aria-label="描边样式">
+        <label class="shape-field" for="shape-color">颜色 <input id="shape-color" type="color" value="#5b4aa0"></label>
+        <label class="shape-field" for="shape-width">粗细 <input id="shape-width" type="number" min="0.5" max="32" step="any" value="2"> <span>pt</span></label>
+        <div class="shape-types" role="group" aria-label="线型">
+          <button data-stroke-type="solid" class="icon-tool" type="button" aria-pressed="true" aria-label="实线" title="实线">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18"/></svg>
+          </button>
+          <button data-stroke-type="dashed" class="icon-tool" type="button" aria-pressed="false" aria-label="虚线" title="虚线">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18" stroke-dasharray="3 3"/></svg>
+          </button>
+          <button data-stroke-type="wavy" class="icon-tool" type="button" aria-pressed="false" aria-label="波浪线" title="波浪线">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12q2.5-6 5 0t5 0 5 0 5 0"/></svg>
+          </button>
+        </div>
+      </div>
     </div>
   </div>
   <div class="workbench">

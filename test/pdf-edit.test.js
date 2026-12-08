@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFRawStream } from 'pdf-lib';
+import { decodePDFRawStream, PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFRawStream } from 'pdf-lib';
 import { exportPdf } from '../src/pdf-edit.js';
+import { readPdfShapes } from '../src/pdf-shapes.js';
 
 test('export reorders and rotates pages without detaching PDF annotations', async () => {
   const original = await PDFDocument.create();
@@ -96,4 +97,43 @@ test('export saves chosen highlight colors and applies edits to annotations from
   assert.equal(String(entries.lookup(1, PDFDict).get(PDFName.of('C'))), '[ 0.4 0.8 0.39 ]');
   assert.equal(entries.lookup(1, PDFDict).lookup(PDFName.of('QuadPoints'), PDFArray).size(), 8);
   assert.equal(String(entries.lookup(2, PDFDict).get(PDFName.of('C'))), '[ 0.98 0.49 0.67 ]');
+});
+
+test('shape styles render in PDF and can be edited again without changing their geometry', async () => {
+  const original = await PDFDocument.create();
+  original.addPage([300, 400]);
+  const layout = [{ number: 1, rotation: 90 }];
+  const wavy = { type: 'wavy', color: [0.2, 0.1, 0.6], width: 4 };
+  const dashed = { type: 'dashed', color: [0.8, 0.1, 0.3], width: 3 };
+  const line = [20, 160, 120, 40];
+  const rect = [20, 40, 120, 160];
+  const bytes = await exportPdf(await original.save(), layout, [
+    { pageNumber: 1, kind: 'line', id: 'wave', rect, line, stroke: wavy },
+    { pageNumber: 1, kind: 'square', id: 'dash', rect, stroke: dashed },
+    { pageNumber: 1, kind: 'circle', id: 'ellipse', rect, stroke: wavy },
+  ]);
+  const shapes = (await readPdfShapes(bytes)).get(1);
+  const [[ref, originalLine], [, square], [, circle]] = [...shapes.entries()];
+  assert.deepEqual(originalLine, { rect, line, stroke: wavy });
+  assert.deepEqual(square.stroke, dashed);
+  assert.deepEqual(circle.stroke, wavy);
+  const annotations = (pdf) => pdf.getPage(0).node.lookup(PDFName.of('Annots'), PDFArray);
+  const appearance = (annotation) => {
+    const stream = annotation.lookup(PDFName.of('AP'), PDFDict).lookup(PDFName.of('N'), PDFRawStream);
+    return new TextDecoder().decode(decodePDFRawStream(stream).decode());
+  };
+  const entries = annotations(await PDFDocument.load(bytes));
+  assert.ok((appearance(entries.lookup(0, PDFDict)).match(/ l\n/g) ?? []).length > 20);
+  assert.match(appearance(entries.lookup(1, PDFDict)), /\[12 6\] 0 d/);
+  assert.match(appearance(entries.lookup(2, PDFDict)), / h\n|\nh\n/);
+
+  const updated = await exportPdf(bytes, [{ number: 1, rotation: 0 }], [], new Map(), undefined, undefined, [
+    { ...originalLine, pageNumber: 1, ref, kind: 'line', stroke: dashed },
+  ]);
+  assert.deepEqual((await readPdfShapes(updated)).get(1).get(ref), { ...originalLine, stroke: dashed });
+  const [entry] = annotations(await PDFDocument.load(updated)).asArray();
+  assert.equal(entry.objectNumber, Number(ref.slice(0, -1)));
+  const edited = annotations(await PDFDocument.load(updated)).lookup(0, PDFDict);
+  assert.equal(edited.get(PDFName.of('AirsOdesStroke')), undefined);
+  assert.match(appearance(edited), /\[12 6\] 0 d/);
 });

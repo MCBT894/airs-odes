@@ -1,41 +1,14 @@
 import { appendOcrText } from './pdf-ocr.js';
 import { writePdfOutline } from './pdf-outline.js';
 import { defaultHighlightColor, isHighlight } from './annotation-colors.js';
+import { shapeSubtypes } from './shape-style.js';
 
 export function normalizeRotation(angle) {
   return ((angle % 360) + 360) % 360;
 }
 
-const shapeSubtypes = { line: 'Line', circle: 'Circle', square: 'Square' };
-
-function shapeAnnotation(context, kind, rect, line, lib) {
-  const { drawEllipse, lineTo, moveTo, rectangle, rgb, setLineWidth, setStrokingColor, stroke } = lib;
-  const [left, bottom, right, top] = rect;
-  const color = [0.357, 0.29, 0.627];
-  const width = 2;
-  const borderColor = rgb(...color);
-  const bounds = [left - width, bottom - width, right + width, top + width];
-  let operators;
-  if (kind === 'circle') {
-    operators = drawEllipse({
-      x: (left + right) / 2, y: (bottom + top) / 2,
-      xScale: (right - left) / 2, yScale: (top - bottom) / 2,
-      borderColor, borderWidth: width,
-    });
-  } else {
-    const path = kind === 'line'
-      ? [moveTo(line[0], line[1]), lineTo(line[2], line[3])]
-      : [rectangle(left, bottom, right - left, top - bottom)];
-    operators = [setStrokingColor(borderColor), setLineWidth(width), ...path, stroke()];
-  }
-  const appearance = context.register(context.formXObject(operators, { BBox: bounds }));
-  return {
-    Subtype: shapeSubtypes[kind], Rect: bounds, C: color, BS: { W: width, S: 'S' }, AP: { N: appearance },
-    ...(kind === 'line' ? { L: line } : { RD: [width, width, width, width] }),
-  };
-}
-
-function editExistingAnnotations(pages, edits, { PDFArray, PDFDict, PDFName, PDFRef }) {
+function editExistingAnnotations(pages, edits, lib, shapeAppearance) {
+  const { PDFArray, PDFDict, PDFName, PDFRef } = lib;
   const highlight = PDFName.of('Highlight');
   const subtype = PDFName.of('Subtype');
   const popupKey = PDFName.of('Popup');
@@ -43,14 +16,24 @@ function editExistingAnnotations(pages, edits, { PDFArray, PDFDict, PDFName, PDF
   for (const [pageNumber, pageEdits] of Map.groupBy(edits, (edit) => edit.pageNumber)) {
     const array = pages[pageNumber - 1].node.lookupMaybe(PDFName.of('Annots'), PDFArray);
     if (!array) continue;
-    const direct = array.asArray().filter((entry) => entry instanceof PDFDict && entry.get(subtype) === highlight);
-    for (const { ref, directHighlight, rect, color } of pageEdits) {
+    const direct = Map.groupBy(array.asArray().filter((entry) => entry instanceof PDFDict),
+      (entry) => entry.get(subtype));
+    for (const edit of pageEdits) {
+      const { ref, directHighlight, directShape, kind, rect, color, stroke } = edit;
       const [, number, generation] = /^(\d+)R(\d*)$/.exec(ref) ?? [];
-      const entry = number ? PDFRef.of(Number(number), Number(generation)) : direct[directHighlight];
+      const entry = number ? PDFRef.of(Number(number), Number(generation))
+        : directShape !== undefined ? direct.get(PDFName.of(shapeSubtypes[kind]))?.[directShape]
+          : direct.get(highlight)?.[directHighlight];
       const index = array.indexOf(entry);
       if (index === undefined) continue;
       const annotation = array.lookup(index, PDFDict);
-      if (color) {
+      if (stroke) {
+        const appearance = shapeAppearance(annotation.context, edit, lib);
+        for (const [name, value] of Object.entries(appearance)) {
+          if (value === undefined) annotation.delete(PDFName.of(name));
+          else annotation.set(PDFName.of(name), annotation.context.obj(value));
+        }
+      } else if (color) {
         annotation.set(PDFName.of('C'), annotation.context.obj(color));
         annotation.set(PDFName.of('CA'), annotation.context.obj(0.4));
         annotation.delete(PDFName.of('AP'));
@@ -69,7 +52,7 @@ function editExistingAnnotations(pages, edits, { PDFArray, PDFDict, PDFName, PDF
 }
 
 export async function exportPdf(bytes, layout, annotations, ocr = new Map(), fontBytes, outline, annotationEdits = []) {
-  const lib = await import('pdf-lib');
+  const [lib, { shapeAppearance }] = await Promise.all([import('pdf-lib'), import('./pdf-shapes.js')]);
   const { degrees, PDFArray, PDFDocument, PDFName, PDFString, PDFHexString } = lib;
   const pdf = await PDFDocument.load(bytes, { updateMetadata: false });
   const pages = pdf.getPages();
@@ -87,9 +70,10 @@ export async function exportPdf(bytes, layout, annotations, ocr = new Map(), fon
     page.setRotation(degrees(normalizeRotation(page.getRotation().angle + rotation)));
   }
 
-  editExistingAnnotations(pages, annotationEdits, lib);
+  editExistingAnnotations(pages, annotationEdits, lib, shapeAppearance);
 
-  for (const { pageNumber, kind, rect, text, id, quads, line, color } of annotations) {
+  for (const item of annotations) {
+    const { pageNumber, kind, rect, text, id, quads, color } = item;
     const page = pages[pageNumber - 1];
     const [left, bottom, right, top] = rect;
     const highlight = isHighlight({ kind });
@@ -108,7 +92,7 @@ export async function exportPdf(bytes, layout, annotations, ocr = new Map(), fon
           ...(text ? { Contents: PDFHexString.fromText(text) } : {}),
         }
         : kind === 'note' ? { Name: 'Comment', Contents: PDFHexString.fromText(text) }
-          : shapeAnnotation(pdf.context, kind, rect, line, lib)),
+          : shapeAppearance(pdf.context, item, lib)),
     });
     let array = page.node.lookupMaybe(PDFName.of('Annots'), PDFArray);
     if (!array) {
