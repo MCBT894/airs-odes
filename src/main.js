@@ -1,7 +1,8 @@
 import './style.css';
-import { exportPdf, normalizeRotation } from './pdf-edit.js';
-import { loadPdf, paint } from './pdf-view.js';
+import { appendPdfPages, exportPdf } from './pdf-edit.js';
+import { loadPdf, observePagePreviews } from './pdf-view.js';
 import { createContinuousView } from './continuous-view.js';
+import { createPageOrganizer } from './page-organizer.js';
 import { runOcr } from './ocr-queue.js';
 import { createOutlinePanel } from './outline-panel.js';
 import { destinationPoint, readPdfOutline } from './pdf-outline.js';
@@ -22,6 +23,7 @@ const ui = Object.fromEntries([
   'ocr-progress-errors', 'cancel-ocr', 'close-ocr', 'pages-tab', 'outline-tab',
   'outline-panel', 'selection-menu', 'add-outline', 'add-ai-context', 'notes-tab', 'ocr-tab', 'ocr-panel', 'ai-tab', 'ai-panel',
   'shape-color', 'shape-width',
+  'organizer-tab', 'organizer-panel',
 ].map((id) => [id, byId(id)]));
 const modes = [...document.querySelectorAll('[data-mode]')];
 const tools = [...document.querySelectorAll('[data-tool]')];
@@ -39,6 +41,7 @@ let thumbnailObserver;
 let gesture;
 let zoomFrame;
 let wheelZoom;
+let pageClipboard;
 const systemFiles = [];
 
 const current = () => state.source?.layout[state.index];
@@ -46,6 +49,13 @@ const status = (message) => { ui.status.textContent = message; };
 const changes = () => JSON.stringify([state.source.layout, state.annotations, [...state.source.annotationEdits],
   state.ocrRevision, state.source.outlineRevision]);
 const updateDirty = () => { state.dirty = changes() !== state.source.savedState; };
+const pageBusy = () => Boolean(state.editing || state.saving || state.ocrJob);
+
+const organizer = createPageOrganizer(ui['organizer-panel'], {
+  navigate: goTo,
+  move: movePages,
+  perform: organizePages,
+});
 
 const aiChat = createAiChat({
   getSource: () => state.source,
@@ -128,11 +138,13 @@ function controls() {
   documentControls.forEach((element) => { element.disabled = !count; });
   ui.previous.disabled = !count || state.index === 0;
   ui.next.disabled = !count || state.index === count - 1;
-  ui['move-up'].disabled = ui.previous.disabled;
-  ui['move-down'].disabled = ui.next.disabled;
+  ui['move-up'].disabled = ui.previous.disabled || pageBusy();
+  ui['move-down'].disabled = ui.next.disabled || pageBusy();
+  ui.rotate.disabled = !count || pageBusy();
   for (const id of ['recognize', 'recognize-all', 'language', 'save', 'export-md']) {
-    ui[id].disabled = !count || Boolean(state.ocrJob) || state.saving;
+    ui[id].disabled = !count || pageBusy();
   }
+  organizer.sync(current()?.number, pageBusy(), pageClipboard?.ocr.length ?? 0);
   updateSelection();
   updateShapeStrokeControls();
   ui.dirty.hidden = !state.dirty;
@@ -151,7 +163,7 @@ function setMode(mode) {
     button.setAttribute('aria-pressed', String(button.dataset.mode === mode));
     if (button.dataset.mode === 'annotate') button.setAttribute('aria-expanded', String(annotate));
   }
-  if (annotate) showInspector('notes');
+  if (annotate && ui['organizer-panel'].hidden) showInspector('notes');
   showToolMenu(annotate && isShape(state.selectedAnnotation?.kind) ? 'shapes' : 'selection');
   setTool('select');
 }
@@ -189,15 +201,17 @@ function setTool(tool) {
 }
 
 function showInspector(panel) {
-  for (const [name, id] of [['notes', 'notes'], ['ocr', 'ocr-panel'], ['ai', 'ai-panel']]) {
+  for (const [name, id] of [['notes', 'notes'], ['ocr', 'ocr-panel'], ['ai', 'ai-panel'], ['organizer', 'organizer-panel']]) {
     ui[id].hidden = panel !== name;
     ui[name + '-tab'].setAttribute('aria-pressed', String(panel === name));
   }
+  if (panel === 'organizer' && state.source) organizer.show(state.source, current()?.number);
 }
 
 ui['notes-tab'].onclick = () => showInspector('notes');
 ui['ocr-tab'].onclick = () => showInspector('ocr');
 ui['ai-tab'].onclick = () => showInspector('ai');
+ui['organizer-tab'].onclick = () => showInspector('organizer');
 
 function showText() {
   const result = state.source?.ocr.get(current().number);
@@ -335,7 +349,8 @@ function selectAnnotation(item, { locate = false } = {}) {
 
 function loadPageAnnotations(source, number) {
   if (!source.annotationLoads.has(number)) {
-    const task = source.pdf.getPage(number).then((page) => {
+    const pdf = source.pdf;
+    const task = pdf.getPage(number).then((page) => {
       if (source === state.source) view.measure(page);
       return readAnnotations(page, async (pageNumber) => {
         source.shapeMetadata ??= import('./pdf-shapes.js').then(({ readPdfShapes }) => readPdfShapes(source.bytes)).catch((error) => {
@@ -346,7 +361,13 @@ function loadPageAnnotations(source, number) {
       });
     }).then((items) => {
       source.pdfAnnotations.set(number, items);
-    }).catch(() => { source.annotationReadFailed = true; });
+    }).catch(() => {
+      if (pdf !== source.pdf && source === state.source) {
+        source.annotationLoads.delete(number);
+        return loadPageAnnotations(source, number);
+      }
+      source.annotationReadFailed = true;
+    });
     source.annotationLoads.set(number, task);
   }
   return source.annotationLoads.get(number);
@@ -579,33 +600,19 @@ function buildPageList() {
   thumbnailObserver?.disconnect();
   ui.pages.replaceChildren();
   const source = state.source;
-  thumbnailObserver = new IntersectionObserver((entries, observer) => {
-    if (source !== state.source) return;
-    for (const entry of entries) {
-      if (!entry.isIntersecting || !entry.target.isConnected) continue;
-      observer.unobserve(entry.target);
-      const canvas = entry.target.querySelector('canvas');
-      const { number, rotation } = source.layout[Number(entry.target.dataset.index)];
-      source.pdf.getPage(number).then((page) => {
-        if (!canvas.isConnected) return;
-        const effective = normalizeRotation(page.rotate + rotation);
-        const natural = page.getViewport({ scale: 1, rotation: effective });
-        return paint(page, canvas, Math.min(87 / natural.width, 107 / natural.height), rotation,
-          { pixelRatio: Math.min(window.devicePixelRatio || 1, 2) }).task.promise;
-      }).catch(() => canvas.remove());
-    }
-  }, { root: ui.pages });
-  source.layout.forEach((_, index) => {
+  thumbnailObserver = observePagePreviews(ui.pages, source.pdf, 87, 107);
+  source.layout.forEach(({ number, rotation }, index) => {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'thumbnail';
-    button.dataset.index = index;
+    button.dataset.page = number;
+    button.dataset.rotation = rotation;
     button.setAttribute('aria-label', '第 ' + (index + 1) + ' 页');
     const preview = document.createElement('div');
     preview.append(document.createElement('canvas'));
-    const number = document.createElement('span');
-    number.textContent = index + 1;
-    button.append(preview, number);
+    const label = document.createElement('span');
+    label.textContent = index + 1;
+    button.append(preview, label);
     button.onclick = () => goTo(index);
     ui.pages.append(button);
     thumbnailObserver.observe(button);
@@ -637,9 +644,10 @@ function goTo(index, point, center = false) {
 }
 
 async function openFile(file) {
-  if (!file || state.editing || state.saving || state.ocrJob) return;
+  if (!file || pageBusy()) return;
   if (state.dirty && !window.confirm('另开文档会舍弃尚未导出的改动。继续打开？')) return;
   state.editing = true;
+  controls();
   let task;
   status('正在读取 ' + file.name);
   try {
@@ -670,21 +678,13 @@ async function openFile(file) {
     document.title = file.name + ' · 风雅颂';
     outlinePanel.load([]);
     showSidebar('pages');
-    if (ui['ai-panel'].hidden) showInspector('notes');
+    if (ui['ai-panel'].hidden && ui['organizer-panel'].hidden) showInspector('notes');
     showNotes();
     setMode('read');
     controls();
-    view = createContinuousView(ui.stage, ui.document, state.source, firstPage, {
-      active: activatePage,
-      annotations: pageAnnotations,
-      selected: () => state.selectedAnnotation?.id,
-      loadAnnotations: (number) => loadPageAnnotations(state.source, number),
-      keep: (frame) => gesture?.frame === frame || selectedRange()?.intersectsNode(frame.text),
-      applyTool,
-      zoom: (scale) => { ui.fit.textContent = scale ? Math.round(scale * 100) + '%' : '适合宽度'; },
-      error: (number, error) => status('无法渲染 PDF 第 ' + number + ' 页。' + error.message),
-    });
+    view = makeReaderView(firstPage);
     buildPageList();
+    if (!ui['organizer-panel'].hidden) organizer.rebuild(state.source, current().number);
     showText();
     goTo(0);
     void loadDocumentAnnotations(state.source);
@@ -697,7 +697,22 @@ async function openFile(file) {
   } finally {
     state.editing = false;
     ui.file.value = '';
+    controls();
   }
+}
+
+function makeReaderView(firstPage, initialScale) {
+  const source = state.source;
+  return createContinuousView(ui.stage, ui.document, source, firstPage, {
+    active: activatePage,
+    annotations: pageAnnotations,
+    selected: () => state.selectedAnnotation?.id,
+    loadAnnotations: (number) => loadPageAnnotations(source, number),
+    keep: (frame) => gesture?.frame === frame || selectedRange()?.intersectsNode(frame.text),
+    applyTool, initialScale,
+    zoom: (scale) => { ui.fit.textContent = scale ? Math.round(scale * 100) + '%' : '适合宽度'; },
+    error: (number, error) => status('无法渲染 PDF 第 ' + number + ' 页。' + error.message),
+  });
 }
 
 async function openNextSystemFile() {
@@ -717,6 +732,7 @@ async function openNextSystemFile() {
 }
 
 function editPage(direction) {
+  if (pageBusy()) return;
   const layout = state.source.layout;
   if (direction === 0) {
     current().rotation = (current().rotation + 90) % 360;
@@ -726,16 +742,113 @@ function editPage(direction) {
     [layout[state.index], layout[next]] = [layout[next], layout[state.index]];
     state.index = next;
   }
+  refreshPageLayout();
+  status(direction === 0 ? '已旋转当前页' : '已调整页面顺序');
+}
+
+function refreshPageLayout(selection, firstPage) {
   updateDirty();
+  stopZoom();
   cancelGesture();
   document.getSelection().removeAllRanges();
-  view.setLayout(layout);
+  if (firstPage) {
+    const scale = view.customScale;
+    view.destroy();
+    view = makeReaderView(firstPage, scale);
+  } else view.setLayout(state.source.layout);
   buildPageList();
+  organizer.rebuild(state.source, current().number, selection);
   showNotes();
   showText();
   goTo(state.index);
   controls();
-  status(direction === 0 ? '已旋转当前页' : '已调整页面顺序');
+}
+
+function movePages(numbers, target, after) {
+  if (pageBusy()) return;
+  const source = state.source;
+  const layout = source.layout;
+  const active = current();
+  const selected = new Set(numbers);
+  const targetIndex = layout.findIndex(({ number }) => number === target);
+  if (targetIndex < 0) return;
+  const rest = layout.filter(({ number }) => !selected.has(number));
+  const index = layout.slice(0, targetIndex + Number(after)).filter(({ number }) => !selected.has(number)).length;
+  const reordered = rest.slice(0, index).concat(layout.filter(({ number }) => selected.has(number)), rest.slice(index));
+  if (reordered.every((page, position) => page === layout[position])) return;
+  source.layout = reordered;
+  state.index = reordered.indexOf(active);
+  refreshPageLayout();
+  status('已移动 ' + numbers.length + ' 页');
+}
+
+async function organizePages(action, numbers) {
+  const source = state.source;
+  if (!source || pageBusy()) return;
+  const selected = new Set(numbers);
+  if (action === 'remove') {
+    if (!selected.size || selected.size === source.layout.length) return;
+    const active = current();
+    const index = source.layout.slice(0, state.index).filter(({ number }) => !selected.has(number)).length;
+    source.layout = source.layout.filter(({ number }) => !selected.has(number));
+    state.index = selected.has(active.number) ? Math.min(index, source.layout.length - 1) : source.layout.indexOf(active);
+    if (selected.has(state.selectedAnnotation?.pageNumber)) state.selectedAnnotation = null;
+    refreshPageLayout([]);
+    status('已删除 ' + numbers.length + ' 页');
+    return;
+  }
+
+  state.editing = true;
+  controls();
+  let task;
+  status(action === 'copy' ? '正在拷贝页面…' : '正在插入页面…');
+  try {
+    const layout = source.layout.filter(({ number }) => selected.has(number));
+    const insertAt = (layout.length ? source.layout.indexOf(layout.at(-1)) : state.index) + 1;
+    const copied = action === 'paste' ? pageClipboard : {
+      ocr: layout.map(({ number }) => structuredClone(source.ocr.get(number))),
+      bytes: await exportPdf(source.bytes, layout, state.annotations, undefined, undefined, undefined,
+        [...source.annotationEdits.values()]),
+    };
+    if (action === 'copy') {
+      pageClipboard = copied;
+      status('已拷贝 ' + numbers.length + ' 页');
+      return;
+    }
+
+    const bytes = await appendPdfPages(source.bytes, copied.bytes);
+    task = loadPdf(bytes);
+    const pdf = await task.promise;
+    const firstPage = await pdf.getPage(1);
+    const previous = source.task;
+    const firstNumber = source.pdf.numPages + 1;
+    const added = copied.ocr.map((result, index) => {
+      const number = firstNumber + index;
+      if (result) source.ocr.set(number, result);
+      return { number, rotation: 0 };
+    });
+    for (const items of source.pdfAnnotations.values()) {
+      for (const { id, pdfId } of items) {
+        if (source.annotationEdits.has(id)) pdf.annotationStorage.setValue(pdfId, { noView: true, noPrint: true });
+      }
+    }
+    Object.assign(source, { bytes, pdf, task, originalState: null, shapeMetadata: null });
+    task = null;
+    source.layout = source.layout.slice(0, insertAt).concat(added, source.layout.slice(insertAt));
+    state.index = insertAt;
+    refreshPageLayout(added.map(({ number }) => number), firstPage);
+    void previous.destroy().catch(console.error);
+    void Promise.all(added.map(({ number }) => loadPageAnnotations(source, number))).then(() => {
+      if (source === state.source) showNotes();
+    });
+    status((action === 'paste' ? '已粘贴 ' : '已创建 ') + added.length + ' 页' + (action === 'duplicate' ? '副本' : ''));
+  } catch (error) {
+    if (task) void task.destroy().catch(console.error);
+    status('无法完成页面操作。' + error.message);
+  } finally {
+    state.editing = false;
+    controls();
+  }
 }
 
 function localPoint(event, frame) {
@@ -915,7 +1028,7 @@ function replaceOcrResult(source, number, result) {
 
 async function recognizePages(all, { exportMarkdown = false } = {}) {
   const source = state.source;
-  if (!source || state.ocrJob || state.saving) return null;
+  if (!source || pageBusy()) return null;
   const pages = all ? source.layout.map((item, index) => ({ ...item, index: index + 1 }))
     : [{ ...current(), index: state.index + 1 }];
   const language = ui.language.value;

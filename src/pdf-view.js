@@ -30,6 +30,25 @@ export function paint(page, canvas, scale, rotation, options = {}) {
   return { viewport, task };
 }
 
+export function observePagePreviews(root, pdf, width, height) {
+  const observer = new IntersectionObserver((entries) => {
+    for (const { target, isIntersecting } of entries) {
+      if (!isIntersecting || !target.isConnected) continue;
+      observer.unobserve(target);
+      const canvas = target.querySelector('canvas');
+      const number = Number(target.dataset.page);
+      const rotation = Number(target.dataset.rotation);
+      void pdf.getPage(number).then((page) => {
+        if (!canvas.isConnected) return;
+        const natural = page.getViewport({ scale: 1, rotation: normalizeRotation(page.rotate + rotation) });
+        return paint(page, canvas, Math.min(width / natural.width, height / natural.height), rotation,
+          { pixelRatio: Math.min(window.devicePixelRatio || 1, 2) }).task.promise;
+      }).catch(() => canvas.remove());
+    }
+  }, { root });
+  return observer;
+}
+
 export function buildTextLayer(page, viewport, container, result) {
   container.style.setProperty('--total-scale-factor', viewport.scale * viewport.userUnit);
   let textContentSource = page.streamTextContent();

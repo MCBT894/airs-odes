@@ -107,10 +107,24 @@
     </main>
     <aside class="inspector" aria-label="文档工具">
       <div class="inspector-tabs" role="group" aria-label="文档工具">
+        <button id="organizer-tab" type="button" aria-controls="organizer-panel" aria-pressed="false" data-doc>分页</button>
         <button id="notes-tab" type="button" aria-controls="notes" aria-pressed="true">批注</button>
         <button id="ocr-tab" type="button" aria-controls="ocr-panel" aria-pressed="false">文字识别</button>
         <button id="ai-tab" type="button" aria-controls="ai-panel" aria-pressed="false">AI 对话</button>
       </div>
+      <section id="organizer-panel" aria-labelledby="organizer-tab" hidden>
+        <div class="organizer-heading">
+          <span class="organizer-summary" role="status"></span>
+          <button type="button" data-page-action="all">全选</button>
+        </div>
+        <div class="organizer-tools" role="group" aria-label="所选页面的操作">
+          <button type="button" data-page-action="duplicate" title="在最后一个选中页后创建副本">创建副本</button>
+          <button type="button" data-page-action="remove" title="删除所选页面，至少保留一页">删除</button>
+          <button type="button" data-page-action="copy" title="拷贝到风雅颂的页面剪贴板">拷贝</button>
+          <button type="button" data-page-action="paste" title="粘贴到最后一个选中页或当前页之后">粘贴</button>
+        </div>
+        <ul class="organizer-pages" aria-label="PDF 页面缩略图"></ul>
+      </section>
       <section id="notes" class="notes" aria-labelledby="notes-tab">
         <p>打开 PDF 后查看批注。</p>
       </section>

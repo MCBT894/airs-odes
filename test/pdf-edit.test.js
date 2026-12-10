@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { decodePDFRawStream, PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFRawStream } from 'pdf-lib';
-import { exportPdf } from '../src/pdf-edit.js';
+import { appendPdfPages, exportPdf } from '../src/pdf-edit.js';
 import { readPdfShapes } from '../src/pdf-shapes.js';
 
 test('export reorders and rotates pages without detaching PDF annotations', async () => {
@@ -27,6 +27,35 @@ test('export reorders and rotates pages without detaching PDF annotations', asyn
   assert.equal(String(annotation(second).get(PDFName.of('Subtype'))), '/Text');
   assert.equal(annotation(second).lookup(PDFName.of('Contents'), PDFHexString).decodeText(), '风雅颂 · note');
   assert.equal((await PDFDocument.load(source)).getPages()[0].getWidth(), 300);
+});
+
+test('selected PDF pages can be copied, edited independently and exported after batch deletion', async () => {
+  const original = await PDFDocument.create();
+  for (const width of [300, 400, 500]) original.addPage([width, 600]);
+  const source = await original.save();
+  const selected = await exportPdf(source, [{ number: 3, rotation: 90 }, { number: 1, rotation: 0 }], [
+    { pageNumber: 3, kind: 'note', id: 'copied', rect: [20, 20, 42, 42], text: '拷贝的批注' },
+    { pageNumber: 2, kind: 'note', id: 'excluded', rect: [20, 20, 42, 42], text: '未选中的批注' },
+  ]);
+  const combinedBytes = await appendPdfPages(source, selected);
+  const combined = await PDFDocument.load(combinedBytes);
+  assert.deepEqual(combined.getPages().map((page) => page.getWidth()), [300, 400, 500, 500, 300]);
+  const [, , originalPage, copiedPage] = combined.getPages();
+  assert.notEqual(copiedPage.ref, originalPage.ref);
+  const annots = (page) => page.node.lookupMaybe(PDFName.of('Annots'), PDFArray);
+  assert.equal(annots(originalPage), undefined);
+  const copiedAnnotation = annots(copiedPage).lookup(0, PDFDict);
+  assert.equal(copiedAnnotation.get(PDFName.of('P')), copiedPage.ref);
+  assert.equal(copiedAnnotation.lookup(PDFName.of('Contents'), PDFHexString).decodeText(), '拷贝的批注');
+
+  const output = await PDFDocument.load(await exportPdf(combinedBytes, [
+    { number: 4, rotation: 90 }, { number: 3, rotation: 0 }, { number: 5, rotation: 0 },
+  ], []));
+  assert.deepEqual(output.getPages().map((page) => [page.getWidth(), page.getRotation().angle]),
+    [[500, 180], [500, 0], [300, 0]]);
+  assert.equal(output.context.lookup(combined.getPage(1).ref), undefined);
+  assert.equal(annots(output.getPage(0)).size(), 1);
+  assert.equal(annots(output.getPage(1)), undefined);
 });
 
 test('export writes native shapes and preserves all quads of a text highlight', async () => {

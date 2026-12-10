@@ -10,7 +10,7 @@ export function createContinuousView(stage, container, source, firstPage, option
   const first = firstPage.getViewport({ scale: 1 });
   let ordered = [];
   let scale;
-  let fitWidth = true;
+  let fitWidth = !options.initialScale;
   let timer;
   let resizeFrame;
   let scrollFrame;
@@ -158,6 +158,7 @@ export function createContinuousView(stage, container, source, firstPage, option
   const observer = new IntersectionObserver((entries) => {
     for (const entry of entries) {
       const frame = byNumber.get(Number(entry.target.dataset.page));
+      if (frame?.paper !== entry.target) continue;
       if (entry.isIntersecting) {
         nearby.add(frame);
         mounted.add(frame);
@@ -181,7 +182,18 @@ export function createContinuousView(stage, container, source, firstPage, option
   }
 
   function setLayout(layout) {
-    const position = anchor();
+    let position = anchor();
+    const included = new Set(layout.map(({ number }) => number));
+    for (const [number, frame] of byNumber) {
+      if (included.has(number)) continue;
+      observer.unobserve(frame.paper);
+      unmount(frame);
+      nearby.delete(frame);
+      mounted.delete(frame);
+      measured.delete(frame);
+      byNumber.delete(number);
+      if (position?.frame === frame) position = null;
+    }
     ordered = layout.map(({ number, rotation }, index) => {
       const frame = byNumber.get(number) ?? makeFrame(number);
       if (frame.rotation !== rotation) {
@@ -277,8 +289,10 @@ export function createContinuousView(stage, container, source, firstPage, option
     }
   }
 
+  if (options.initialScale) setScale(options.initialScale);
   setLayout(source.layout);
-  fit();
+  if (fitWidth) fit();
+  else options.zoom(scale);
   resize.observe(stage);
   stage.addEventListener('scroll', scroll, { passive: true });
 
@@ -288,6 +302,7 @@ export function createContinuousView(stage, container, source, firstPage, option
       return byNumber.get(Number(element?.closest('.paper')?.dataset.page));
     },
     get frames() { return ordered; },
+    get customScale() { return fitWidth ? undefined : scale; },
     fit, goTo, refresh, refreshMarks, refreshText, setLayout,
     measure(page) {
       const frame = byNumber.get(page.pageNumber);
