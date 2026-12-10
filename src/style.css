@@ -298,3 +298,102 @@ dialog::backdrop { background: #24203c65; }
   .workbench:has(.shelf[data-panel="outline"]) { grid-template-columns: minmax(90px, 23%) minmax(0, 1fr) 135px; }
   .shelf[data-panel="outline"] { display: flex; }
 }
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.workbench:has(#ai-panel:not([hidden])) {
+  grid-template-columns: 152px minmax(0, 1fr) clamp(300px, 30vw, 430px);
+}
+.workbench:has(.shelf[data-panel="outline"]):has(#ai-panel:not([hidden])) {
+  grid-template-columns: 200px minmax(0, 1fr) clamp(300px, 30vw, 430px);
+}
+#ai-panel {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+.ai-controls, #ai-compose { padding: 11px 12px; }
+.ai-controls { border-bottom: 1px solid var(--line); }
+.ai-row { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.ai-row > :is(select, input:not([type="checkbox"])) { flex: 1; min-width: 0; }
+.ai-row > label { margin: 0; flex: none; }
+.ai-controls p { margin: 8px 0 0; }
+#ai-empty { margin: 14px 12px 0; line-height: 1.65; }
+.ai-transcript { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; }
+.ai-message {
+  margin-bottom: 12px;
+  padding: 10px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: #fffdfa;
+}
+.ai-message.ai-user { background: #eae8f4; border-color: #dfdced; }
+.ai-message h3 { margin: 0 0 6px; color: var(--ink); font-size: 11px; overflow-wrap: anywhere; }
+.ai-message-body { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.65; }
+.ai-answer-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 8px; }
+.ai-answer-actions button { padding: 3px 6px; font-size: 11px; }
+.ai-citation {
+  padding: 0 5px;
+  color: var(--ink);
+  background: #eeedf8;
+  border-color: #e2def3;
+  font-size: .9em;
+}
+#ai-compose { display: grid; gap: 7px; border-top: 1px solid var(--line); }
+#ai-compose textarea { margin: 0; min-height: 54px; max-height: 24vh; resize: vertical; }
+.ai-send-row { justify-content: flex-end; }
+#ai-request-status, #ai-settings-status { margin: 0; overflow-wrap: anywhere; }
+#ai-request-status:empty, #ai-settings-status:empty { display: none; }
+.ai-error { color: #983d36; }
+#ai-settings { width: min(610px, 94vw); max-height: 90dvh; }
+.ai-settings-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+.ai-settings-header h2 { font-size: 17px; margin: 0; }
+.ai-settings-header [data-pdf-guide] { margin-left: auto; }
+#ai-provider-form { display: grid; gap: 8px; }
+#ai-provider-form > label { margin: 5px 0 0; }
+#ai-provider-form textarea { margin: 0; }
+#ai-provider-hint, #ai-settings-privacy { margin: 4px 0; line-height: 1.5; }
+#ai-settings input:not([type="checkbox"]), #ai-range {
+  font: inherit;
+  color: inherit;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fffdfa;
+  padding: 8px;
+  min-width: 0;
+}
+#ai-settings :is(input, select):focus-visible, #ai-range:focus-visible { outline: 2px solid #534f95; outline-offset: 2px; }
+#ai-default-models { color: var(--muted); }
+.ai-checkboxes { flex-wrap: wrap; margin-block: 4px; gap: 6px 16px; }
+.ai-checkboxes input { vertical-align: middle; accent-color: var(--ink); }
+.ai-config-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.ai-config-grid label { margin: 0; }
+.ai-config-grid :is(input, select) { display: block; width: 100%; margin-top: 5px; }
+#ai-chat-settings { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 12px; }
+.welcome [data-pdf-guide] { margin-top: 7px; }
+#pdf-guide { width: min(475px, 94vw); }
+#pdf-guide h2 { font-size: 16px; }
+#pdf-guide p, #pdf-guide li { line-height: 1.65; }
+#pdf-guide ol { padding-left: 1.5em; }
+#pdf-guide li + li { margin-top: 4px; }
+@media (max-width: 960px) {
+  .workbench:has(#ai-panel:not([hidden])) { grid-template-columns: 106px minmax(0, 1fr) 290px; }
+  .workbench:has(.shelf[data-panel="outline"]):has(#ai-panel:not([hidden])) {
+    grid-template-columns: 142px minmax(0, 1fr) 290px;
+  }
+}
+@media (max-width: 660px) {
+  .workbench:has(#ai-panel:not([hidden])) { grid-template-columns: minmax(0, 1fr) min(68%, 290px); }
+  .workbench:has(.shelf[data-panel="outline"]):has(#ai-panel:not([hidden])) {
+    grid-template-columns: 94px minmax(0, 1fr) min(59%, 270px);
+  }
+  .topbar { gap: 8px; padding-inline: 9px; }
+  .file-actions #export-md { display: none; }
+}

@@ -8,6 +8,8 @@ import { destinationPoint, readPdfOutline } from './pdf-outline.js';
 import { annotationLabel, drawingGroup, drawMark, readAnnotations } from './annotation-layer.js';
 import { colorCss, defaultHighlightColor, highlightColors, isHighlight } from './annotation-colors.js';
 import { defaultStroke, isShape } from './shape-style.js';
+import { createAiChat } from './ai-chat.js';
+import { setupPdfGuide } from './pdf-guide.js';
 import ocrFontUrl from './assets/ocr-glyphless.ttf?url&no-inline';
 
 const byId = (id) => document.getElementById(id);
@@ -18,7 +20,7 @@ const ui = Object.fromEntries([
   'note-dialog', 'note-text', 'releases', 'annotation-tools', 'highlight-tools', 'recognize-all', 'export-md',
   'ocr-dialog', 'ocr-dialog-title', 'ocr-progress', 'ocr-progress-state', 'ocr-progress-details',
   'ocr-progress-errors', 'cancel-ocr', 'close-ocr', 'pages-tab', 'outline-tab',
-  'outline-panel', 'selection-menu', 'add-outline', 'notes-tab', 'ocr-tab', 'ocr-panel',
+  'outline-panel', 'selection-menu', 'add-outline', 'add-ai-context', 'notes-tab', 'ocr-tab', 'ocr-panel', 'ai-tab', 'ai-panel',
   'shape-color', 'shape-width',
 ].map((id) => [id, byId(id)]));
 const modes = [...document.querySelectorAll('[data-mode]')];
@@ -37,6 +39,7 @@ let thumbnailObserver;
 let gesture;
 let zoomFrame;
 let wheelZoom;
+const systemFiles = [];
 
 const current = () => state.source?.layout[state.index];
 const status = (message) => { ui.status.textContent = message; };
@@ -44,6 +47,14 @@ const changes = () => JSON.stringify([state.source.layout, state.annotations, [.
   state.ocrRevision, state.source.outlineRevision]);
 const updateDirty = () => { state.dirty = changes() !== state.source.savedState; };
 
+const aiChat = createAiChat({
+  getSource: () => state.source,
+  getCurrentPage: () => current()?.number,
+  navigate(number) {
+    const index = state.source?.layout.findIndex((page) => page.number === number);
+    if (index >= 0) goTo(index);
+  },
+});
 
 const outlinePanel = createOutlinePanel(ui['outline-panel'], {
   navigate: navigateOutline,
@@ -129,6 +140,7 @@ function controls() {
   ui['page-number'].textContent = count ? (state.index + 1) + ' / ' + count : '— / —';
   ui.welcome.hidden = Boolean(count);
   ui.document.hidden = !count;
+  void openNextSystemFile();
 }
 
 function setMode(mode) {
@@ -177,15 +189,15 @@ function setTool(tool) {
 }
 
 function showInspector(panel) {
-  const notes = panel === 'notes';
-  ui.notes.hidden = !notes;
-  ui['ocr-panel'].hidden = notes;
-  ui['notes-tab'].setAttribute('aria-pressed', String(notes));
-  ui['ocr-tab'].setAttribute('aria-pressed', String(!notes));
+  for (const [name, id] of [['notes', 'notes'], ['ocr', 'ocr-panel'], ['ai', 'ai-panel']]) {
+    ui[id].hidden = panel !== name;
+    ui[name + '-tab'].setAttribute('aria-pressed', String(panel === name));
+  }
 }
 
 ui['notes-tab'].onclick = () => showInspector('notes');
 ui['ocr-tab'].onclick = () => showInspector('ocr');
+ui['ai-tab'].onclick = () => showInspector('ai');
 
 function showText() {
   const result = state.source?.ocr.get(current().number);
@@ -505,26 +517,29 @@ function pageCoordinates({ paper, viewport }) {
   return { bounds, rx, ry, toPdf: (x, y) => viewport.convertToPdfPoint(x * rx, y * ry) };
 }
 
-let outlineFromSelection;
+let menuSelection;
 function closeSelectionMenu() {
   ui['selection-menu'].hidden = true;
-  outlineFromSelection = null;
+  menuSelection = null;
 }
 
 ui.stage.addEventListener('contextmenu', (event) => {
   const range = selectedRange();
   const title = range?.toString().trim().replace(/\s+/gu, ' ');
-  if (!title || !view?.frameAt(event.target) || state.mode !== 'read') return;
-  const [first] = selectionParts(range);
+  if (!title || !view?.frameAt(event.target)) return;
+  const parts = selectionParts(range);
+  const [first] = parts;
   if (!first) return;
   event.preventDefault();
-  outlineFromSelection = { source: state.source, title,
+  menuSelection = { source: state.source, title,
+    parts: parts.map(({ frame, text }) => ({ number: frame.number, text })),
     target: { pageNumber: first.frame.number, point: first.quads[0].slice(0, 2) } };
   const menu = ui['selection-menu'];
+  ui['add-outline'].hidden = state.mode !== 'read';
   menu.hidden = false;
   menu.style.left = Math.max(0, Math.min(event.clientX, window.innerWidth - menu.offsetWidth - 5)) + 'px';
   menu.style.top = Math.max(0, Math.min(event.clientY, window.innerHeight - menu.offsetHeight - 5)) + 'px';
-  ui['add-outline'].focus({ preventScroll: true });
+  (state.mode === 'read' ? ui['add-outline'] : ui['add-ai-context']).focus({ preventScroll: true });
 });
 
 document.addEventListener('pointerdown', (event) => {
@@ -535,7 +550,7 @@ ui['selection-menu'].addEventListener('keydown', (event) => {
   if (event.key === 'Escape') closeSelectionMenu();
 });
 ui['add-outline'].onclick = async () => {
-  const selection = outlineFromSelection;
+  const selection = menuSelection;
   closeSelectionMenu();
   if (!selection || selection.source !== state.source) return;
   try {
@@ -551,6 +566,13 @@ ui['add-outline'].onclick = async () => {
   } catch (error) {
     if (selection.source === state.source) status('无法添加大纲条目。' + error.message);
   }
+};
+ui['add-ai-context'].onclick = () => {
+  const selection = menuSelection;
+  closeSelectionMenu();
+  if (selection?.source !== state.source) return;
+  showInspector('ai');
+  aiChat.attach(selection.parts);
 };
 
 function buildPageList() {
@@ -637,6 +659,7 @@ async function openFile(file) {
       layout: Array.from({ length: pdf.numPages }, (_, index) => ({ number: index + 1, rotation: 0 })),
     };
     state.index = 0;
+    aiChat.documentChanged();
     state.annotations = [];
     state.selectedAnnotation = null;
     state.ocrRevision = 0;
@@ -647,7 +670,7 @@ async function openFile(file) {
     document.title = file.name + ' · 风雅颂';
     outlinePanel.load([]);
     showSidebar('pages');
-    showInspector('notes');
+    if (ui['ai-panel'].hidden) showInspector('notes');
     showNotes();
     setMode('read');
     controls();
@@ -675,6 +698,22 @@ async function openFile(file) {
     state.editing = false;
     ui.file.value = '';
   }
+}
+
+async function openNextSystemFile() {
+  if (!systemFiles.length || state.editing || state.saving || state.ocrJob ||
+      document.querySelector('dialog[open]')) return;
+  const { id, name } = systemFiles.shift();
+  await openFile({
+    name,
+    async arrayBuffer() {
+      const response = await fetch('/incoming-pdf/' + encodeURIComponent(id));
+      if (!response.ok) throw new Error('无法从系统读取此文件。');
+      return response.arrayBuffer();
+    },
+  });
+  void window.airsDesktop.discardPdf(id).catch(console.error);
+  if (systemFiles.length) void openNextSystemFile();
 }
 
 function editPage(direction) {
@@ -1098,8 +1137,8 @@ window.addEventListener('beforeunload', (event) => {
   event.returnValue = '';
 });
 document.addEventListener('keydown', (event) => {
-  if (event.defaultPrevented || ui['note-dialog'].open || ui['ocr-dialog'].open ||
-    event.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+  if (event.defaultPrevented || document.querySelector('dialog[open]') ||
+    event.target.closest?.('input, textarea, select, #ai-panel, [contenteditable="true"]')) return;
   if (['Backspace', 'Delete'].includes(event.key) && editableAnnotation(state.selectedAnnotation) && !selectedRange() && !event.repeat) {
     event.preventDefault();
     removeAnnotation(state.selectedAnnotation);
@@ -1117,3 +1156,9 @@ document.addEventListener('keydown', (event) => {
   }
 });
 controls();
+setupPdfGuide(window.airsDesktop);
+document.addEventListener('close', () => void openNextSystemFile(), true);
+void window.airsDesktop?.onOpenPdf((file) => {
+  systemFiles.push(file);
+  void openNextSystemFile();
+}).catch(console.error);

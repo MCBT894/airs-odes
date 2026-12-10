@@ -1,6 +1,6 @@
 {
   "name": "airs-odes",
-  "version": "0.2.3",
+  "version": "0.3.0",
   "description": "风雅颂 · Airs & Odes, a local-first PDF reader",
   "author": "MCBT894",
   "license": "MIT",
@@ -36,9 +36,22 @@
     "artifactName": "airs-odes-${version}-${os}-${arch}.${ext}",
     "directories": { "output": "release" },
     "files": ["dist/**/*", "desktop/**/*", "LICENSE"],
-    "mac": { "category": "public.app-category.productivity", "target": ["dmg", "zip"], "identity": "-" },
+    "mac": {
+      "category": "public.app-category.productivity",
+      "target": ["dmg", "zip"],
+      "identity": "-",
+      "extendInfo": {
+        "CFBundleDocumentTypes": [{
+          "CFBundleTypeName": "PDF Document",
+          "CFBundleTypeRole": "Viewer",
+          "LSHandlerRank": "Alternate",
+          "LSItemContentTypes": ["com.adobe.pdf"]
+        }]
+      }
+    },
     "win": { "target": "nsis" },
-    "linux": { "category": "Office", "target": "AppImage", "executableName": "airs-odes" },
+    "nsis": { "include": "installer/pdf-association.nsh" },
+    "linux": { "category": "Office", "target": "AppImage", "executableName": "airs-odes", "mimeTypes": ["application/pdf"] },
     "toolsets": { "appimage": "1.0.3" }
   }
 }

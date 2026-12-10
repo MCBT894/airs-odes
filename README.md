@@ -17,6 +17,14 @@
 
 支持未加密 PDF。批量 OCR 会跳过已有文字层的页面，可对其中某页单独识别。Markdown 标题与列表按文字和排版推断。复杂表格和多栏版式可能需要人工整理。页面编辑覆盖旋转和排序。导出使用新文件，原 PDF 保持原样。
 
+桌面版可在欢迎页或「设置」中打开「默认 PDF 阅读器」引导。macOS 在访达的「显示简介」中修改，Windows 在系统的「默认应用」中修改，Linux 可先把 AppImage 注册到应用列表，再在文件管理器中修改。
+
+## 在桌面版使用 AI
+
+1. 在右上角「设置」选择供应商，填写 API Key 和接入点，测试后保存。可以添加自定义模型 ID，也可以从支持模型列表的 API 中选取。Qwen 百炼按量与 Qwen Token Plan 分别保存地址与密钥。套餐可用范围以 [阿里云接入说明](https://help.aliyun.com/zh/model-studio/other-tools-token-plan) 为准。
+2. 在右侧「AI 对话」选择模型。可以让应用在全文中检索，也可以限定当前页、指定页码，或右键将选中文字添加到对话。扫描件先在「文字识别」中运行 OCR。回复中的页码可点击跳转。
+3. 默认每轮发送的 PDF 摘录预算约为 2,400 Token，可在设置中调整。问题、限量的近期对话与本轮摘录会发给所选服务商，PDF 文件和全文索引保留在本机。
+
 ## 从源码运行
 
 需要 Node.js 24 和 pnpm 11.25.0。
@@ -26,7 +34,7 @@ pnpm install --frozen-lockfile
 pnpm start
 ```
 
-`pnpm dev` 启动浏览器开发预览，`pnpm test` 运行 PDF 与 Markdown 导出回归测试，`pnpm package` 在当前系统生成本地安装包。
+`pnpm dev` 启动浏览器开发预览，`pnpm test` 运行回归测试，`pnpm package` 在当前系统生成本地安装包。
 
 ## 安装与开发计划
 

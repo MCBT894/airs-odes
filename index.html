@@ -18,6 +18,7 @@
       <button data-open type="button">打开 PDF</button>
       <button id="export-md" type="button" data-doc>导出 Markdown</button>
       <button id="save" type="button" class="primary" data-doc>导出副本</button>
+      <button id="ai-settings-open" type="button" class="quiet" aria-haspopup="dialog">设置</button>
     </div>
   </header>
   <div class="toolbar" aria-label="阅读器工具">
@@ -100,6 +101,7 @@
         <h1>风雅颂</h1>
         <p>拖入一份 PDF，开始阅读、批注或识别文字。</p>
         <button data-open type="button" class="primary">选择 PDF</button>
+        <button data-pdf-guide type="button" class="quiet" aria-haspopup="dialog" hidden>设为默认 PDF 阅读器</button>
       </section>
       <section id="document" class="document" aria-label="PDF 文档" hidden></section>
     </main>
@@ -107,6 +109,7 @@
       <div class="inspector-tabs" role="group" aria-label="文档工具">
         <button id="notes-tab" type="button" aria-controls="notes" aria-pressed="true">批注</button>
         <button id="ocr-tab" type="button" aria-controls="ocr-panel" aria-pressed="false">文字识别</button>
+        <button id="ai-tab" type="button" aria-controls="ai-panel" aria-pressed="false">AI 对话</button>
       </div>
       <section id="notes" class="notes" aria-labelledby="notes-tab">
         <p>打开 PDF 后查看批注。</p>
@@ -126,6 +129,41 @@
         <textarea id="ocr-result" rows="7" hidden></textarea>
         <button id="export-text" type="button" hidden>导出文字</button>
       </section>
+      <section id="ai-panel" aria-labelledby="ai-tab" hidden>
+        <div class="ai-controls">
+          <label for="ai-model">对话模型</label>
+          <div class="ai-row">
+            <select id="ai-model"></select>
+            <button type="button" id="ai-reset" title="清空对话">新对话</button>
+          </div>
+          <p id="ai-setup" class="muted" hidden></p>
+        </div>
+        <p id="ai-empty" class="muted" hidden></p>
+        <div id="ai-transcript" class="ai-transcript" aria-label="对话记录" tabindex="0"></div>
+        <form id="ai-compose">
+          <div class="ai-row">
+            <label for="ai-scope">PDF 范围</label>
+            <select id="ai-scope">
+              <option value="document">自动检索全文</option>
+              <option value="page">当前页</option>
+              <option value="range">指定页码</option>
+              <option value="selection" disabled>选中文字</option>
+              <option value="none">无 PDF</option>
+            </select>
+          </div>
+          <div id="ai-range-row" class="ai-row" hidden>
+            <label for="ai-range">页码</label>
+            <input id="ai-range" type="text" placeholder="如 3 或 3-8" maxlength="24">
+          </div>
+          <label class="sr-only" for="ai-question">输入问题</label>
+          <textarea id="ai-question" rows="3" maxlength="4000" placeholder="根据当前 PDF 提问，或让 AI 整理、分析内容"></textarea>
+          <p id="ai-request-status" class="muted" role="status"></p>
+          <div class="ai-row ai-send-row">
+            <button type="button" id="ai-stop" hidden>停止</button>
+            <button type="submit" class="primary" id="ai-send">发送</button>
+          </div>
+        </form>
+      </section>
     </aside>
   </div>
   <footer>
@@ -138,8 +176,93 @@
   </footer>
   <div id="selection-menu" class="selection-menu" role="menu" aria-label="选中文本" hidden>
     <button id="add-outline" type="button" role="menuitem">添加到大纲</button>
+    <button id="add-ai-context" type="button" role="menuitem">添加到 AI 对话</button>
   </div>
   <input id="file" type="file" accept=".pdf,application/pdf" hidden>
+  <dialog id="ai-settings" aria-labelledby="ai-settings-title">
+    <div class="ai-settings-header">
+      <h2 id="ai-settings-title">AI 设置</h2>
+      <button data-pdf-guide type="button" class="quiet" aria-haspopup="dialog" hidden>默认 PDF 阅读器</button>
+      <button id="ai-settings-close" type="button">关闭</button>
+    </div>
+    <p id="ai-settings-unavailable" class="muted" role="status" hidden></p>
+    <form id="ai-provider-form">
+      <label for="ai-provider">模型供应商</label>
+      <div class="ai-row">
+        <select id="ai-provider"></select>
+        <button id="ai-provider-docs" type="button">获取 API / 文档</button>
+      </div>
+      <p id="ai-provider-hint" class="muted" hidden></p>
+      <div id="ai-custom-fields" class="ai-config-grid" hidden>
+        <label>显示名称<input id="ai-provider-name" type="text" maxlength="60"></label>
+        <label>API 协议
+          <select id="ai-protocol">
+            <option value="openai">OpenAI Chat Completions</option>
+            <option value="anthropic">Anthropic Messages</option>
+            <option value="gemini">Gemini GenerateContent</option>
+          </select>
+        </label>
+      </div>
+      <label for="ai-endpoint">API 地址（Base URL）</label>
+      <div class="ai-row">
+        <input id="ai-endpoint" type="text" maxlength="500" spellcheck="false" placeholder="https://example.com/v1">
+        <button id="ai-endpoint-reset" type="button">恢复默认</button>
+      </div>
+      <label for="ai-key">API Key</label>
+      <div class="ai-row">
+        <input id="ai-key" type="password" maxlength="4096" autocomplete="off" spellcheck="false">
+        <button id="ai-key-toggle" type="button">显示</button>
+      </div>
+      <div class="ai-row ai-checkboxes">
+        <label><input id="ai-remove-key" type="checkbox">移除已保存的 Key</label>
+        <label><input id="ai-direct" type="checkbox">绕过系统代理</label>
+      </div>
+      <label for="ai-default-models">内置模型</label>
+      <input id="ai-default-models" type="text" readonly>
+      <label for="ai-custom-models">自定义模型 ID</label>
+      <textarea id="ai-custom-models" rows="2" maxlength="20000" spellcheck="false" placeholder="多个模型用分号或换行分隔"></textarea>
+      <div class="ai-row">
+        <select id="ai-discovered" aria-label="从 API 获取的模型" hidden></select>
+        <button id="ai-model-add" type="button" hidden>添加模型</button>
+        <button id="ai-model-discover" type="button">获取模型列表</button>
+      </div>
+      <div class="ai-row">
+        <select id="ai-test-model" aria-label="连接测试模型"></select>
+        <button id="ai-test" type="button">测试连接</button>
+        <button type="submit" class="primary">保存</button>
+      </div>
+      <p id="ai-settings-status" class="muted" role="status"></p>
+    </form>
+    <div id="ai-chat-settings" class="ai-config-grid">
+      <label>PDF 摘录预算（估计 Token）
+        <select id="ai-context-budget">
+          <option value="1200">1,200 · 精简</option>
+          <option value="2400" selected>2,400 · 默认</option>
+          <option value="4800">4,800 · 扩展</option>
+          <option value="8000">8,000 · 长文</option>
+        </select>
+      </label>
+      <label>单次模型输出上限
+        <select id="ai-output-limit">
+          <option value="768">768 Token</option>
+          <option value="1536" selected>1,536 Token</option>
+          <option value="4096">4,096 Token</option>
+          <option value="8192">8,192 Token</option>
+        </select>
+      </label>
+    </div>
+    <p id="ai-settings-privacy" class="muted">提问、近期对话及匹配的 PDF 摘录会发送给选定的服务商。原 PDF 和全文索引保留在本机。</p>
+  </dialog>
+  <dialog id="pdf-guide" aria-labelledby="pdf-guide-title">
+    <h2 id="pdf-guide-title">设为默认 PDF 阅读器</h2>
+    <p>在系统中选择风雅颂（Airs &amp; Odes），之后双击 PDF 即可打开。</p>
+    <ol id="pdf-guide-steps"></ol>
+    <p id="pdf-guide-status" class="muted" role="status" hidden></p>
+    <div class="dialog-actions">
+      <button id="pdf-guide-close" type="button">关闭</button>
+      <button id="pdf-guide-action" type="button" class="primary"></button>
+    </div>
+  </dialog>
   <dialog id="ocr-dialog" aria-labelledby="ocr-dialog-title">
     <h2 id="ocr-dialog-title">识别整本</h2>
     <p id="ocr-progress-state" role="status">正在准备 OCR…</p>
