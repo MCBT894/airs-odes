@@ -250,6 +250,13 @@ dialog::backdrop { background: #24203c65; }
 #ocr-progress-details { min-height: 1.4em; }
 #ocr-progress-errors { color: var(--accent); overflow-wrap: anywhere; max-height: 7em; overflow-y: auto; }
 #ocr-dialog .dialog-actions { margin-top: 16px; }
+#optimize-dialog h2 { font-size: 16px; }
+#optimize-dialog label { display: block; margin-bottom: 5px; }
+#optimize-dialog input, #optimize-dialog select { width: 100%; }
+#optimize-range { font: inherit; border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; }
+#optimize-range-help { margin-top: 5px; }
+#optimize-progress { display: block; width: 100%; margin-top: 14px; accent-color: var(--ink); }
+#optimize-dialog .dialog-actions { margin-top: 16px; }
 .muted { color: var(--muted); }
 @media (max-width: 760px) {
   .toolbar { overflow-x: auto; }

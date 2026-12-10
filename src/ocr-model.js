@@ -9,7 +9,7 @@ function separator(left, right) {
     !/^[,.;:!?，。；：！？、）】》]/u.test(right) ? ' ' : '';
 }
 
-export function ocrResult(blocks, toPdfPoint) {
+export function ocrResult(blocks, toPdfPoint, { alignLines = false } = {}) {
   function box({ x0, y0, x1, y1 }) {
     return [...toPdfPoint(x0, y1), ...toPdfPoint(x1, y1), ...toPdfPoint(x0, y0)];
   }
@@ -19,7 +19,10 @@ export function ocrResult(blocks, toPdfPoint) {
       let paragraphStart = true;
       for (const line of paragraph.lines) {
         const words = line.words.filter(({ text, bbox }) => text.trim() && bbox.x1 > bbox.x0 && bbox.y1 > bbox.y0)
-          .map(({ text, bbox }) => ({ text: text.trim(), box: box(bbox) }));
+          .map(({ text, bbox }) => ({
+            text: text.trim(),
+            box: box(alignLines ? { ...bbox, y0: line.bbox.y0, y1: line.bbox.y1 } : bbox),
+          }));
         if (words.length === 0) continue;
         const text = joinWords(words.map((word) => word.text));
         lines.push({ text, words, box: box(line.bbox), paragraphStart });

@@ -23,7 +23,9 @@ const ui = Object.fromEntries([
   'ocr-progress-errors', 'cancel-ocr', 'close-ocr', 'pages-tab', 'outline-tab',
   'outline-panel', 'selection-menu', 'add-outline', 'add-ai-context', 'notes-tab', 'ocr-tab', 'ocr-panel', 'ai-tab', 'ai-panel',
   'shape-color', 'shape-width',
-  'organizer-tab', 'organizer-panel',
+  'organizer-tab', 'organizer-panel', 'optimize-pdf',
+  'optimize-dialog', 'optimize-form', 'optimize-range', 'optimize-language',
+  'optimize-progress', 'optimize-status', 'optimize-cancel', 'optimize-submit',
 ].map((id) => [id, byId(id)]));
 const modes = [...document.querySelectorAll('[data-mode]')];
 const tools = [...document.querySelectorAll('[data-tool]')];
@@ -141,7 +143,7 @@ function controls() {
   ui['move-up'].disabled = ui.previous.disabled || pageBusy();
   ui['move-down'].disabled = ui.next.disabled || pageBusy();
   ui.rotate.disabled = !count || pageBusy();
-  for (const id of ['recognize', 'recognize-all', 'language', 'save', 'export-md']) {
+  for (const id of ['recognize', 'recognize-all', 'language', 'save', 'export-md', 'optimize-pdf']) {
     ui[id].disabled = !count || pageBusy();
   }
   organizer.sync(current()?.number, pageBusy(), pageClipboard?.ocr.length ?? 0);
@@ -1015,6 +1017,110 @@ ui.save.onclick = async () => {
   }
 };
 
+const optimizeDialog = ui['optimize-dialog'];
+const optimizeRange = ui['optimize-range'];
+const optimizeLanguage = ui['optimize-language'];
+const optimizeProgress = ui['optimize-progress'];
+const optimizeStatus = ui['optimize-status'];
+const optimizeCancel = ui['optimize-cancel'];
+const optimizeSubmit = ui['optimize-submit'];
+let optimizeJob;
+
+optimizeLanguage.replaceChildren(...Array.from(ui.language.options, (option) => option.cloneNode(true)));
+ui['optimize-pdf'].onclick = () => {
+  if (!state.source || pageBusy()) return;
+  optimizeRange.value = String(state.index + 1);
+  optimizeStatus.hidden = optimizeProgress.hidden = true;
+  optimizeLanguage.value = ui.language.value;
+  optimizeDialog.showModal();
+  optimizeRange.select();
+};
+optimizeCancel.onclick = () => {
+  if (!optimizeJob) {
+    optimizeDialog.close();
+    return;
+  }
+  optimizeJob.abort();
+  optimizeCancel.disabled = true;
+  optimizeStatus.textContent = '正在停止…';
+};
+optimizeDialog.oncancel = (event) => {
+  if (!optimizeJob) return;
+  event.preventDefault();
+  optimizeCancel.click();
+};
+optimizeDialog.onclose = () => { void openNextSystemFile(); };
+
+ui['optimize-form'].onsubmit = async (event) => {
+  event.preventDefault();
+  const source = state.source;
+  if (!source || pageBusy()) return;
+  const pages = selectOptimizationPages(optimizeRange.value, source.layout);
+  optimizeStatus.hidden = false;
+  if (!pages.length) {
+    optimizeStatus.textContent = '请输入 1 至 ' + source.layout.length + ' 之间的有效页码或范围。';
+    optimizeRange.focus();
+    return;
+  }
+  optimizeJob = new AbortController();
+  const { signal } = optimizeJob;
+  state.saving = true;
+  controls();
+  optimizeRange.disabled = optimizeLanguage.disabled = optimizeSubmit.disabled = true;
+  optimizeProgress.hidden = false;
+  optimizeProgress.value = 0;
+  optimizeStatus.textContent = '正在准备优化…';
+  try {
+    const [{ optimizePdf }, font] = await Promise.all([import('./pdf-optimize.js'), fetch(ocrFontUrl, { signal })]);
+    if (!font.ok) throw new Error('无法加载文字层字体。');
+    const bytes = await optimizePdf(source.pdf, pages, {
+      language: optimizeLanguage.value,
+      fontBytes: new Uint8Array(await font.arrayBuffer()),
+      signal,
+      onProgress(index, fraction) {
+        optimizeProgress.value = (index + fraction) / pages.length;
+        optimizeStatus.textContent = index + fraction === pages.length ? '正在生成 PDF…'
+          : '正在优化第 ' + pages[index].index + ' 页（' + (index + 1) + ' / ' + pages.length + '）';
+      },
+    });
+    signal.throwIfAborted();
+    const name = source.name.replace(/\.pdf$/i, '') + ' - 优化.pdf';
+    optimizeCancel.disabled = true;
+    if (window.airsDesktop) {
+      const saved = await window.airsDesktop.exportFile(name, bytes, 'pdf');
+      if (!saved) {
+        optimizeStatus.textContent = '已取消保存。';
+        return;
+      }
+    } else {
+      download(bytes, 'application/pdf', name);
+    }
+    status('已导出优化 PDF · ' + pages.length + ' 页');
+    optimizeDialog.close();
+  } catch (error) {
+    optimizeStatus.textContent = signal.aborted ? '已停止优化。' : '无法优化 PDF。' + (error.message ?? error);
+  } finally {
+    optimizeJob = null;
+    state.saving = false;
+    optimizeRange.disabled = optimizeLanguage.disabled = optimizeSubmit.disabled = optimizeCancel.disabled = false;
+    controls();
+  }
+};
+
+function selectOptimizationPages(value, layout) {
+  if (value.trim() === '全部') return layout.map((page, index) => ({ ...page, index: index + 1 }));
+  const selected = new Set();
+  for (const part of value.split(/[,，、]/u)) {
+    const match = /^(\d+)\s*(?:[-–—至]\s*(\d+))?$/u.exec(part.trim());
+    if (!match) return [];
+    const first = Number(match[1]);
+    const last = Number(match[2] ?? match[1]);
+    if (first < 1 || last < first || last > layout.length) return [];
+    for (let page = first; page <= last; page++) selected.add(page);
+  }
+  return layout.flatMap((page, index) => selected.has(index + 1) ? [{ ...page, index: index + 1 }] : []);
+}
+
 function replaceOcrResult(source, number, result) {
   const previous = source.ocr.get(number);
   source.ocr.set(number, result);
@@ -1245,7 +1351,7 @@ document.addEventListener('drop', (event) => {
   void openFile(event.dataTransfer.files[0]);
 });
 window.addEventListener('beforeunload', (event) => {
-  if (!state.dirty && !state.ocrJob) return;
+  if (!state.dirty && !state.ocrJob && !optimizeJob) return;
   event.preventDefault();
   event.returnValue = '';
 });

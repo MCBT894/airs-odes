@@ -7,7 +7,7 @@ export function hasNativeText(content) {
   return content.items.map(({ str }) => str ?? '').join('').replace(/\s/gu, '').length > 18;
 }
 
-function waitForTask(task, signal) {
+export function waitForTask(task, signal) {
   return new Promise((resolve, reject) => {
     const abort = () => reject(signal.reason);
     if (signal.aborted) abort();
@@ -19,10 +19,24 @@ function waitForTask(task, signal) {
   });
 }
 
+export async function createOcrWorker(language, logger) {
+  const { createWorker } = await import('tesseract.js');
+  const startup = Promise.withResolvers();
+  createWorker(language.split('+'), 1, {
+    workerPath: new URL('worker.min.js', assets).href,
+    corePath: assets.href,
+    langPath: assets.href.slice(0, -1),
+    workerBlobURL: false,
+    cacheMethod: 'none',
+    logger,
+    errorHandler: startup.reject,
+  }).then(startup.resolve, startup.reject);
+  return startup.promise;
+}
+
 export async function runOcr(pdf, pages, {
   language, concurrency, signal, onProgress, onResult, shouldSkip, force = false,
 }) {
-  const { createWorker } = await import('tesseract.js');
   const report = { done: 0, recognized: 0, blank: 0, skipped: 0, failed: [] };
   const inFlight = new Map();
   let next = 0;
@@ -60,18 +74,11 @@ export async function runOcr(pdf, pages, {
           }
           signal.throwIfAborted();
           if (!worker) {
-            worker = await createWorker(language.split('+'), 1, {
-              workerPath: new URL('worker.min.js', assets).href,
-              corePath: assets.href,
-              langPath: assets.href.slice(0, -1),
-              workerBlobURL: false,
-              cacheMethod: 'none',
-              logger: ({ progress: ratio, status }) => {
-                if (inFlight.has(activePage) && status === 'recognizing text') {
-                  inFlight.set(activePage, Math.max(0, Math.min(1, ratio)));
-                  progress();
-                }
-              },
+            worker = await createOcrWorker(language, ({ progress: ratio, status }) => {
+              if (inFlight.has(activePage) && status === 'recognizing text') {
+                inFlight.set(activePage, Math.max(0, Math.min(1, ratio)));
+                progress();
+              }
             });
           }
           signal.throwIfAborted();

@@ -31,6 +31,7 @@
       <button id="move-up" data-doc type="button">前移一页</button>
       <button id="move-down" data-doc type="button">后移一页</button>
     </div>
+    <button id="optimize-pdf" type="button" data-doc aria-haspopup="dialog">PDF 优化</button>
     <div class="tool-group zoom" aria-label="缩放">
       <button id="zoom-out" data-doc type="button" aria-label="缩小">−</button>
       <button id="fit" data-doc type="button" title="适合宽度">适合宽度</button>
@@ -287,6 +288,23 @@
       <button id="cancel-ocr" type="button">停止识别</button>
       <button id="close-ocr" type="button" class="primary" hidden>关闭</button>
     </div>
+  </dialog>
+  <dialog id="optimize-dialog" aria-labelledby="optimize-title">
+    <form id="optimize-form">
+      <h2 id="optimize-title">PDF 优化</h2>
+      <p>清理扫描页的底色、阴影和透印，重新识别文字并导出可搜索的灰度 PDF。副本仅包含所选页面及识别文字。</p>
+      <label for="optimize-range">页码范围</label>
+      <input id="optimize-range" type="text" autocomplete="off" spellcheck="false" required aria-describedby="optimize-range-help">
+      <p id="optimize-range-help" class="muted">例如 1–3, 8。输入「全部」可处理整本。</p>
+      <label for="optimize-language">识别语言</label>
+      <select id="optimize-language"></select>
+      <progress id="optimize-progress" value="0" max="1" aria-label="优化进度" hidden></progress>
+      <p id="optimize-status" role="status" hidden></p>
+      <div class="dialog-actions">
+        <button id="optimize-cancel" type="button">取消</button>
+        <button id="optimize-submit" type="submit" class="primary">优化并导出</button>
+      </div>
+    </form>
   </dialog>
   <dialog id="note-dialog">
     <form method="dialog">

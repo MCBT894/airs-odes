@@ -4,7 +4,7 @@ const number = (value) => Number(value.toFixed(5));
 const hex = (value) => value.toString(16).padStart(4, '0').toUpperCase();
 const unicode = (character) => Array.from({ length: character.length }, (_, i) => hex(character.charCodeAt(i))).join('');
 
-export function appendOcrText(pdf, pages, ocr, fontBytes, { PDFString }) {
+export function appendOcrText(pdf, pages, ocr, fontBytes, { PDFString }, { fitSpaces = false } = {}) {
   const { context } = pdf;
   const targets = [...ocr].map(([page, result]) => [pages[page - 1], positionedLines(result)])
     .filter(([page, lines]) => page && lines.length);
@@ -56,13 +56,20 @@ export function appendOcrText(pdf, pages, ocr, fontBytes, { PDFString }) {
     const resource = page.node.newFontDictionary('AirsOCR', type0);
     const operators = ['q', 'BT', '3 Tr', resource.toString() + ' 1 Tf'];
     for (const words of lines) {
-      for (const { text, box } of words) {
+      for (const [index, { text, box }] of words.entries()) {
         const [x, y, rightX, rightY, topX, topY] = box;
         const characters = [...text];
         const count = characters.length;
-        const matrix = [(rightX - x) / count, (rightY - y) / count, topX - x, topY - y, x, y];
+        const next = words[index + 1];
+        const space = fitSpaces && next && text.endsWith(' ') ? Math.max(0, next.box[0] - rightX) : 0;
+        const matrix = [(rightX - x) / (count - Number(space > 0)), (rightY - y) / count, topX - x, topY - y, x, y];
         operators.push(matrix.map(number).join(' ') + ' Tm',
-          '<' + characters.map((char) => hex(codes.get(char))).join('') + '> Tj');
+          '<' + characters.slice(0, space > 0 ? -1 : count).map((char) => hex(codes.get(char))).join('') + '> Tj');
+        if (space > 0) {
+          matrix[0] = space;
+          matrix[4] = rightX;
+          operators.push(matrix.map(number).join(' ') + ' Tm', '<' + hex(codes.get(' ')) + '> Tj');
+        }
       }
     }
     operators.push('ET', 'Q', '');
