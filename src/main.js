@@ -11,6 +11,7 @@ import { colorCss, defaultHighlightColor, highlightColors, isHighlight } from '.
 import { defaultStroke, isShape } from './shape-style.js';
 import { createAiChat } from './ai-chat.js';
 import { setupPdfGuide } from './pdf-guide.js';
+import { setupPaneResize } from './pane-resize.js';
 import ocrFontUrl from './assets/ocr-glyphless.ttf?url&no-inline';
 
 const byId = (id) => document.getElementById(id);
@@ -44,14 +45,31 @@ let gesture;
 let zoomFrame;
 let wheelZoom;
 let pageClipboard;
+let clipboardSize = 0;
 const systemFiles = [];
+const desktop = window.airsDesktop;
+const suggestPdfGuide = setupPdfGuide(desktop);
+let guidePending = false;
+let lastReaderState;
 
 const current = () => state.source?.layout[state.index];
 const status = (message) => { ui.status.textContent = message; };
 const changes = () => JSON.stringify([state.source.layout, state.annotations, [...state.source.annotationEdits],
   state.ocrRevision, state.source.outlineRevision]);
-const updateDirty = () => { state.dirty = changes() !== state.source.savedState; };
+const updateDirty = () => {
+  state.dirty = changes() !== state.source.savedState;
+  reportReaderState();
+};
 const pageBusy = () => Boolean(state.editing || state.saving || state.ocrJob);
+
+function reportReaderState() {
+  if (!desktop) return;
+  const busy = Boolean(state.ocrJob || state.saving || (state.source && state.editing));
+  const flags = Number(state.dirty) + 2 * Number(busy);
+  if (flags === lastReaderState) return;
+  lastReaderState = flags;
+  desktop.reportReaderState(state.dirty, busy);
+}
 
 const organizer = createPageOrganizer(ui['organizer-panel'], {
   navigate: goTo,
@@ -146,7 +164,7 @@ function controls() {
   for (const id of ['recognize', 'recognize-all', 'language', 'save', 'export-md', 'optimize-pdf']) {
     ui[id].disabled = !count || pageBusy();
   }
-  organizer.sync(current()?.number, pageBusy(), pageClipboard?.ocr.length ?? 0);
+  organizer.sync(current()?.number, pageBusy(), clipboardSize);
   updateSelection();
   updateShapeStrokeControls();
   ui.dirty.hidden = !state.dirty;
@@ -154,6 +172,7 @@ function controls() {
   ui['page-number'].textContent = count ? (state.index + 1) + ' / ' + count : '— / —';
   ui.welcome.hidden = Boolean(count);
   ui.document.hidden = !count;
+  reportReaderState();
   void openNextSystemFile();
 }
 
@@ -718,8 +737,14 @@ function makeReaderView(firstPage, initialScale) {
 }
 
 async function openNextSystemFile() {
-  if (!systemFiles.length || state.editing || state.saving || state.ocrJob ||
-      document.querySelector('dialog[open]')) return;
+  if (pageBusy() || document.querySelector('dialog[open]')) return;
+  if (!systemFiles.length) {
+    if (guidePending) {
+      guidePending = false;
+      suggestPdfGuide?.();
+    }
+    return;
+  }
   const { id, name } = systemFiles.shift();
   await openFile({
     name,
@@ -807,16 +832,19 @@ async function organizePages(action, numbers) {
   try {
     const layout = source.layout.filter(({ number }) => selected.has(number));
     const insertAt = (layout.length ? source.layout.indexOf(layout.at(-1)) : state.index) + 1;
-    const copied = action === 'paste' ? pageClipboard : {
+    const copied = action === 'paste' ? (desktop ? await desktop.pageClipboard.paste() : pageClipboard) : {
       ocr: layout.map(({ number }) => structuredClone(source.ocr.get(number))),
       bytes: await exportPdf(source.bytes, layout, state.annotations, undefined, undefined, undefined,
         [...source.annotationEdits.values()]),
     };
     if (action === 'copy') {
-      pageClipboard = copied;
+      if (desktop) await desktop.pageClipboard.copy(copied);
+      else pageClipboard = copied;
+      clipboardSize = copied.ocr.length;
       status('已拷贝 ' + numbers.length + ' 页');
       return;
     }
+    if (!copied) return;
 
     const bytes = await appendPdfPages(source.bytes, copied.bytes);
     task = loadPdf(bytes);
@@ -1333,7 +1361,10 @@ for (const button of tools) {
     setTool(button.dataset.tool);
   };
 }
-for (const button of document.querySelectorAll('[data-open]')) button.onclick = () => ui.file.click();
+for (const button of document.querySelectorAll('[data-open]')) button.onclick = () => {
+  if (desktop) void desktop.openPdfs().catch((error) => status('无法打开 PDF。' + error.message));
+  else ui.file.click();
+};
 ui.file.onchange = () => openFile(ui.file.files[0]);
 
 document.addEventListener('dragover', (event) => {
@@ -1348,7 +1379,11 @@ document.addEventListener('drop', (event) => {
   if (!event.dataTransfer.types.includes('Files')) return;
   event.preventDefault();
   ui.stage.classList.remove('drop');
-  void openFile(event.dataTransfer.files[0]);
+  if (desktop) {
+    void desktop.dropPdfs([...event.dataTransfer.files]).then((count) => {
+      if (!count) status('请拖入 PDF 文件。');
+    }).catch((error) => status('无法打开 PDF。' + error.message));
+  } else void openFile(event.dataTransfer.files[0]);
 });
 window.addEventListener('beforeunload', (event) => {
   if (!state.dirty && !state.ocrJob && !optimizeJob) return;
@@ -1365,7 +1400,7 @@ document.addEventListener('keydown', (event) => {
   }
   if (event.key === 'Escape' && state.selectedAnnotation) selectAnnotation(null);
   if (event.target.closest?.('button')) return;
-  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'o') {
+  if (!desktop && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'o') {
     event.preventDefault();
     ui.file.click();
   } else if (state.source && event.key === 'ArrowLeft') {
@@ -1374,10 +1409,18 @@ document.addEventListener('keydown', (event) => {
     goTo(state.index + 1);
   }
 });
+setupPaneResize();
 controls();
-setupPdfGuide(window.airsDesktop);
 document.addEventListener('close', () => void openNextSystemFile(), true);
-void window.airsDesktop?.onOpenPdf((file) => {
+desktop?.pageClipboard.onSize((size) => {
+  clipboardSize = size;
+  organizer.sync(current()?.number, pageBusy(), clipboardSize);
+});
+desktop?.pdfGuide.onOffer(() => {
+  guidePending = true;
+  void openNextSystemFile();
+});
+void desktop?.onOpenPdf((file) => {
   systemFiles.push(file);
   void openNextSystemFile();
 }).catch(console.error);

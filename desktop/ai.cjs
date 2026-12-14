@@ -139,7 +139,7 @@ function modelId(model) {
   return model;
 }
 
-function registerAi(assertReader) {
+function registerAi(assertReader, settingsChanged) {
   const active = new Map();
   function handle(channel, fn) {
     ipcMain.handle('airs:ai:' + channel, async (event, ...args) => {
@@ -159,8 +159,12 @@ function registerAi(assertReader) {
     return { providers, settings: Object.fromEntries(providers.map((provider) =>
       [provider.id, description(provider, state[provider.id])])) };
   });
-  handle('save', (_event, id, draft) => {
-    const result = writes.then(() => persist(id, draft));
+  handle('save', (event, id, draft) => {
+    const senderId = event.sender.id;
+    const result = writes.then(() => persist(id, draft)).then((saved) => {
+      settingsChanged(senderId);
+      return saved;
+    });
     writes = result.catch(() => {});
     return result;
   });

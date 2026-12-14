@@ -1,0 +1,18 @@
+:root {
+  font: 13px -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  color: #302d66;
+  background: #efede5;
+}
+* { box-sizing: border-box; }
+body { margin: 0; display: flex; align-items: center; gap: 5px; height: 44px; padding: 0 10px; border-bottom: 1px solid #dedbd1; }
+button { font: inherit; color: inherit; background: transparent; border: 1px solid transparent; border-radius: 5px; cursor: pointer; }
+button:hover:not(:disabled) { background: #e6e2f1; }
+button:focus-visible { outline: 2px solid #534f95; outline-offset: -2px; }
+button:disabled { opacity: .4; cursor: default; }
+.tabs { display: flex; align-items: center; flex: 1; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.tab-item { display: flex; align-items: center; flex: 0 0 auto; min-width: 108px; max-width: 215px; border: 1px solid transparent; border-radius: 6px; }
+.tab-item:has([aria-selected="true"]) { background: #faf8f3; border-color: #d8d3e1; }
+.tab { flex: 1; min-width: 0; padding: 6px 9px; overflow: hidden; text-align: left; white-space: nowrap; text-overflow: ellipsis; user-select: none; cursor: grab; }
+.tab-close { flex: none; width: 24px; padding: 2px 0; margin-right: 2px; font-size: 16px; line-height: 1; }
+.detaching, .detaching .tab { cursor: grabbing; }
+#new-window, #detach-window { flex: none; padding: 5px 8px; }

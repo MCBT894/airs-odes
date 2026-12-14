@@ -33,6 +33,15 @@ export function setupPdfGuide(desktop) {
   const steps = document.getElementById('pdf-guide-steps');
   const status = document.getElementById('pdf-guide-status');
   const action = document.getElementById('pdf-guide-action');
+  const close = document.getElementById('pdf-guide-close');
+  const seenKey = 'airs-default-pdf-guide-shown';
+  function show(suggestion = false) {
+    if (dialog.open) return;
+    status.hidden = true;
+    close.textContent = suggestion ? '稍后' : '关闭';
+    dialog.showModal();
+    try { localStorage.setItem(seenKey, '1'); } catch {}
+  }
   for (const step of guide.steps) {
     const item = document.createElement('li');
     item.textContent = step;
@@ -40,10 +49,7 @@ export function setupPdfGuide(desktop) {
   }
   for (const button of document.querySelectorAll('[data-pdf-guide]')) {
     button.hidden = false;
-    button.onclick = () => {
-      status.hidden = true;
-      dialog.showModal();
-    };
+    button.onclick = () => show();
   }
   action.textContent = guide.action;
   action.onclick = async () => {
@@ -57,5 +63,9 @@ export function setupPdfGuide(desktop) {
       action.disabled = false;
     }
   };
-  document.getElementById('pdf-guide-close').onclick = () => dialog.close();
+  close.onclick = () => dialog.close();
+  return () => {
+    try { if (localStorage.getItem(seenKey)) return; } catch {}
+    show(true);
+  };
 }

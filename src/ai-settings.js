@@ -57,6 +57,7 @@ export function createAiSettings(api, onUpdate) {
   let provider;
   let keyEdited = false;
   let busy = false;
+  let refreshPending = false;
 
   function setStatus(message, error = false) {
     status.textContent = message;
@@ -104,6 +105,7 @@ export function createAiSettings(api, onUpdate) {
     if (!api) throw new Error('AI 对话与 API 设置需要在风雅颂桌面应用中使用。');
     ({ providers, settings } = await desktopValue(api.settings()));
     let group;
+    const current = picker.value;
     picker.replaceChildren();
     for (const entry of providers) {
       if (group?.label !== entry.group) {
@@ -113,6 +115,7 @@ export function createAiSettings(api, onUpdate) {
       }
       group.append(option(entry.id, settings[entry.id].title));
     }
+    if (Object.hasOwn(settings, current)) picker.value = current;
     renderProvider(picker.value);
     form.hidden = false;
     unavailable.hidden = true;
@@ -211,7 +214,14 @@ export function createAiSettings(api, onUpdate) {
   };
   byId('ai-settings-close').onclick = () => { if (!busy) dialog.close(); };
   dialog.oncancel = (event) => { if (busy) event.preventDefault(); };
-  dialog.onclose = () => { if (provider) renderProvider(provider.id); };
+  function refresh() {
+    refreshPending = false;
+    void load().catch(console.error);
+  }
+  dialog.onclose = () => {
+    if (refreshPending) refresh();
+    else if (provider) renderProvider(provider.id);
+  };
 
   const ready = load().catch((error) => {
     form.hidden = true;
@@ -219,6 +229,10 @@ export function createAiSettings(api, onUpdate) {
     unavailable.textContent = error.message;
     unavailable.hidden = false;
     throw error;
+  });
+  api?.onSettingsChanged(() => {
+    if (dialog.open) refreshPending = true;
+    else refresh();
   });
   return {
     ready,

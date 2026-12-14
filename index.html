@@ -88,7 +88,7 @@
     </div>
   </div>
   <div class="workbench">
-    <aside class="shelf" aria-label="页面导航">
+    <aside id="shelf" class="shelf" aria-label="页面导航">
       <div class="shelf-tabs" role="group" aria-label="页面导航">
         <button id="pages-tab" type="button" aria-controls="pages" aria-pressed="true">页面 <span id="page-count">0</span></button>
         <button id="outline-tab" type="button" aria-controls="outline-panel" aria-pressed="false" data-doc>大纲</button>
@@ -96,17 +96,19 @@
       <div id="pages" class="pages"></div>
       <div id="outline-panel" class="outline-panel" aria-label="PDF 大纲" hidden></div>
     </aside>
+    <div class="pane-separator" role="separator" tabindex="0" aria-label="调整页面导航宽度" aria-orientation="vertical" aria-controls="shelf"></div>
     <main id="stage" class="stage" tabindex="0" aria-label="PDF 阅读区">
       <section id="welcome" class="welcome" aria-label="打开文档">
         <img class="welcome-logo" src="/brand/airs-odes.png" alt="">
         <h1>风雅颂</h1>
-        <p>拖入一份 PDF，开始阅读、批注或识别文字。</p>
+        <p>拖入 PDF，开始阅读、批注或识别文字。</p>
         <button data-open type="button" class="primary">选择 PDF</button>
         <button data-pdf-guide type="button" class="quiet" aria-haspopup="dialog" hidden>设为默认 PDF 阅读器</button>
       </section>
       <section id="document" class="document" aria-label="PDF 文档" hidden></section>
     </main>
-    <aside class="inspector" aria-label="文档工具">
+    <div class="pane-separator" role="separator" tabindex="0" aria-label="调整文档工具宽度" aria-orientation="vertical" aria-controls="inspector"></div>
+    <aside id="inspector" class="inspector" aria-label="文档工具">
       <div class="inspector-tabs" role="group" aria-label="文档工具">
         <button id="organizer-tab" type="button" aria-controls="organizer-panel" aria-pressed="false" data-doc>分页</button>
         <button id="notes-tab" type="button" aria-controls="notes" aria-pressed="true">批注</button>
@@ -274,7 +276,7 @@
     <ol id="pdf-guide-steps"></ol>
     <p id="pdf-guide-status" class="muted" role="status" hidden></p>
     <div class="dialog-actions">
-      <button id="pdf-guide-close" type="button">关闭</button>
+      <button id="pdf-guide-close" type="button" autofocus>关闭</button>
       <button id="pdf-guide-action" type="button" class="primary"></button>
     </div>
   </dialog>

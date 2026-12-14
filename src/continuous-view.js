@@ -241,7 +241,9 @@ export function createContinuousView(stage, container, source, firstPage, option
   const resize = new ResizeObserver(() => {
     if (!fitWidth || disposed) return;
     cancelAnimationFrame(resizeFrame);
-    resizeFrame = requestAnimationFrame(fit);
+    resizeFrame = requestAnimationFrame(() => {
+      if (fitWidth && !disposed) restoreLayout(anchor());
+    });
   });
 
   function scroll() {
