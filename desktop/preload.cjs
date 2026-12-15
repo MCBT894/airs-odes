@@ -1,7 +1,7 @@
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 const ai = (channel, ...args) => ipcRenderer.invoke('airs:ai:' + channel, ...args);
 contextBridge.exposeInMainWorld('airsDesktop', {
-  openReleases: () => ipcRenderer.invoke('airs:releases'),
+  onPreferences: (callback) => { ipcRenderer.on('airs:preferences', (_event, panel) => callback(panel)); },
   exportFile: (name, bytes, extension) => ipcRenderer.invoke('airs:export', name, bytes, extension),
   pdfGuide: {
     platform: process.platform,

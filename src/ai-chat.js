@@ -47,7 +47,6 @@ function textWithCitations(element, text, pages, navigate) {
 
 export function createAiChat({ getSource, getCurrentPage, navigate }) {
   const api = window.airsDesktop?.ai;
-  const settingsButton = byId('ai-settings-open');
   const picker = byId('ai-model');
   const setup = byId('ai-setup');
   const transcript = byId('ai-transcript');
@@ -83,7 +82,6 @@ export function createAiChat({ getSource, getCurrentPage, navigate }) {
     question.disabled = unavailable;
     scope.disabled = unavailable || Boolean(active);
     range.disabled = unavailable || Boolean(active);
-    settingsButton.disabled = Boolean(active);
     send.disabled = unavailable || Boolean(active) || !question.value.trim();
     stop.hidden = !active;
     reset.disabled = !transcript.children.length;
@@ -115,7 +113,7 @@ export function createAiChat({ getSource, getCurrentPage, navigate }) {
     if (choices.has(preferred)) picker.value = preferred;
     if (!choices.size) {
       picker.append(option('', '暂无可用模型'));
-      setup.textContent = '在「设置」中配置供应商和模型。';
+      setup.textContent = '从菜单栏打开「AI 设置」，配置供应商和模型。';
     }
     controls();
   }
@@ -279,7 +277,6 @@ export function createAiChat({ getSource, getCurrentPage, navigate }) {
     localStorage.setItem('airs-ai-model', preferred);
   };
   scope.onchange = controls;
-  settingsButton.onclick = () => settings.open();
   reset.onclick = () => clearConversation();
   stop.onclick = () => {
     if (!active) return;
@@ -289,6 +286,10 @@ export function createAiChat({ getSource, getCurrentPage, navigate }) {
   };
 
   return {
+    openSettings() {
+      if (active) showStatus('请先停止当前回复，再打开 AI 设置。');
+      else settings.open();
+    },
     documentChanged() {
       clearConversation(true);
       scope.value = getSource() ? 'document' : 'none';

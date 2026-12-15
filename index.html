@@ -14,11 +14,10 @@
     <div class="brand"><img class="brand-icon" src="/brand/airs-odes.png" alt=""><div><strong>风雅颂</strong><small>AIRS &amp; ODES</small></div></div>
     <div class="titleblock"><span id="filename">PDF 工作台</span><span id="dirty" hidden>未保存</span></div>
     <div class="file-actions">
-      <button id="releases" type="button" class="quiet">版本与下载</button>
+      <button id="releases" hidden type="button" class="quiet">版本与下载</button>
       <button data-open type="button">打开 PDF</button>
       <button id="export-md" type="button" data-doc>导出 Markdown</button>
       <button id="save" type="button" class="primary" data-doc>导出副本</button>
-      <button id="ai-settings-open" type="button" class="quiet" aria-haspopup="dialog">设置</button>
     </div>
   </header>
   <div class="toolbar" aria-label="阅读器工具">
@@ -199,7 +198,6 @@
   <dialog id="ai-settings" aria-labelledby="ai-settings-title">
     <div class="ai-settings-header">
       <h2 id="ai-settings-title">AI 设置</h2>
-      <button data-pdf-guide type="button" class="quiet" aria-haspopup="dialog" hidden>默认 PDF 阅读器</button>
       <button id="ai-settings-close" type="button">关闭</button>
     </div>
     <p id="ai-settings-unavailable" class="muted" role="status" hidden></p>

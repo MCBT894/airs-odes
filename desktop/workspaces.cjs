@@ -1,4 +1,4 @@
-const { BrowserWindow, Menu, WebContentsView, dialog, ipcMain, screen } = require('electron');
+const { BrowserWindow, Menu, WebContentsView, dialog, ipcMain, screen, shell } = require('electron');
 const { randomUUID } = require('node:crypto');
 const { basename, join } = require('node:path');
 const { pdfPaths } = require('./pdf-association.cjs');
@@ -257,7 +257,10 @@ function registerWorkspaces(root) {
     tab.ready = true;
     tab.view.webContents.send('airs:page-clipboard-size', pageClipboard?.ocr.length ?? 0);
     deliver(tab);
-    offerGuide(tab);
+    if (tab.pendingPanel) {
+      showPreferences(tab, tab.pendingPanel);
+      delete tab.pendingPanel;
+    } else offerGuide(tab);
   });
   ipcMain.on('airs:reader-state', (event, dirty, busy) => {
     if (!trusted(event, readerUrl) || !readers.has(event.sender.id)) return;
@@ -300,21 +303,27 @@ function registerWorkspaces(root) {
   tabAction('close', (_workspace, tab) => closeTab(tab));
   tabAction('detach', (_workspace, tab, atCursor) => detachTab(tab, atCursor));
 
-  Menu.setApplicationMenu(Menu.buildFromTemplate([
-    ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
-    { label: '文件', submenu: [
-      { label: '新建窗口', accelerator: 'CommandOrControl+N', click: create },
-      { label: '打开 PDF…', accelerator: 'CommandOrControl+O', click: () => {
-        void chooseFiles(focusedWorkspace() ?? create()).catch(console.error);
-      } },
-      { label: '关闭标签页', accelerator: 'CommandOrControl+W', click: () => closeTab(focusedWorkspace()?.active) },
-      { label: '关闭窗口', accelerator: 'CommandOrControl+Shift+W', click: () => focusedWorkspace()?.window.close() },
-    ] },
-    { role: 'editMenu', label: '编辑' },
-    { role: 'windowMenu', label: '窗口', submenu: [
-      { role: 'minimize' }, { role: 'zoom' }, ...(process.platform === 'darwin' ? [{ role: 'front' }] : []),
-    ] },
-  ]));
+  function showPreferences(tab, panel) {
+    if (!tab.ready) {
+      tab.pendingPanel = panel;
+      return;
+    }
+    tab.view.webContents.focus();
+    tab.view.webContents.send('airs:preferences', panel);
+  }
+
+  const template = require('./menu.cjs').applicationMenu(process.platform, {
+    create,
+    open: () => { void chooseFiles(focusedWorkspace() ?? create()).catch(console.error); },
+    closeTab: () => closeTab(focusedWorkspace()?.active),
+    closeWindow: () => focusedWorkspace()?.window.close(),
+    preferences: (panel) => showPreferences((focusedWorkspace() ?? create()).active, panel),
+    downloads: () => {
+      const url = 'https://github.com/MCBT894/airs-odes/releases';
+      void shell.openExternal(url).catch(() => dialog.showErrorBox('无法打开下载页', '请在浏览器中打开 ' + url));
+    },
+  });
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 
   return {
     open(files) {

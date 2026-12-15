@@ -1,4 +1,4 @@
-const { app, dialog, ipcMain, net, protocol, shell } = require('electron');
+const { app, dialog, ipcMain, net, protocol } = require('electron');
 const { stat, writeFile } = require('node:fs/promises');
 const { resolve, sep } = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -7,7 +7,6 @@ const { guideAction, pdfPaths } = require('./pdf-association.cjs');
 const { registerWorkspaces, ownerFor, takePdf, notifyReaders } = require('./workspaces.cjs');
 
 const root = resolve(__dirname, '../dist');
-const releases = 'https://github.com/MCBT894/airs-odes/releases';
 app.setName('风雅颂');
 
 let workspaces;
@@ -43,11 +42,6 @@ protocol.registerSchemesAsPrivileged([{
 registerAi(ownerFor, (senderId) => notifyReaders('airs:ai:settings-changed', undefined, senderId));
 
 ipcMain.handle('airs:pdf-guide-action', (event) => guideAction(ownerFor(event)));
-
-ipcMain.handle('airs:releases', (event) => {
-  ownerFor(event);
-  return shell.openExternal(releases);
-});
 
 ipcMain.handle('airs:export', async (event, name, bytes, extension) => {
   const window = ownerFor(event);

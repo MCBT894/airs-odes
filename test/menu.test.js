@@ -1,0 +1,27 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { applicationMenu } from '../desktop/menu.cjs';
+
+for (const platform of ['darwin', 'win32', 'linux']) {
+  test(platform + ' routes preferences and downloads through the native menus', () => {
+    const calls = [];
+    const menu = applicationMenu(platform, {
+      preferences: (panel) => calls.push(panel),
+      downloads: () => calls.push('downloads'),
+    });
+    const app = menu.find(item => item.role === 'appMenu');
+    const file = menu.find(item => item.label === '文件');
+    const settings = file.submenu.find(item => item.label === '设置');
+    assert.equal(Boolean(app), platform === 'darwin');
+    assert.equal(Boolean(settings), platform !== 'darwin');
+    const items = (app ?? settings).submenu;
+    const ai = items.find(item => item.label === 'AI 设置…');
+    assert.equal(ai.accelerator, 'CommandOrControl+,');
+    ai.click();
+    items.find(item => item.label === '默认 PDF 阅读器…').click();
+    const help = menu.find(item => item.role === 'help');
+    help.submenu.find(item => item.label === '版本与下载…').click();
+    assert.ok((app ?? help).submenu.some(item => item.role === 'about'));
+    assert.deepEqual(calls, ['ai', 'pdf', 'downloads']);
+  });
+}

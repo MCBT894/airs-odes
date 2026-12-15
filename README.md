@@ -16,15 +16,15 @@
 - OCR 结束后可校订当前页文字。选择「导出副本」将可复制、可搜索的文字层写入 PDF，扫描页面画面保留。
 - 「PDF 优化」清理所选扫描页的纸张底色、阴影和透印，并在本机重新识别文字。灰度副本支持按词选择、复制和搜索，适用于以文字为主的扫描件，仅包含页面画面和识别文字。
 - 「导出 Markdown」按当前页序整理原生 PDF 文字和 OCR 结果，自动识别待处理扫描页。导出文本、标题和基础列表，保留分页。
-- 在应用内打开版本下载页，通过 GitHub Releases 手动安装新版本。
+- 从「帮助 → 版本与下载」打开版本下载页，通过 GitHub Releases 手动安装新版本。
 
 支持未加密 PDF。批量 OCR 会跳过已有文字层的页面，可对其中某页单独识别。Markdown 标题与列表按文字和排版推断。复杂表格和多栏版式可能需要人工整理。页面编辑覆盖旋转和排序。导出使用新文件，原 PDF 保持原样。
 
-桌面版会弹出一次默认 PDF 阅读器设置建议。之后仍可在欢迎页或「设置」中打开引导。macOS 在访达的「显示简介」中修改，Windows 在系统的「默认应用」中修改，Linux 可先把 AppImage 注册到应用列表，再在文件管理器中修改。
+桌面版会弹出一次默认 PDF 阅读器设置建议。之后可在欢迎页或菜单栏选择「默认 PDF 阅读器」。macOS 的设置入口位于应用菜单，Windows 和 Linux 位于「文件 → 设置」。macOS 在访达的「显示简介」中修改，Windows 在系统的「默认应用」中修改，Linux 可先把 AppImage 注册到应用列表，再在文件管理器中修改。
 
 ## 在桌面版使用 AI
 
-1. 在右上角「设置」选择供应商，填写 API Key 和接入点，测试后保存。可以添加自定义模型 ID，也可以从支持模型列表的 API 中选取。Qwen 百炼按量与 Qwen Token Plan 分别保存地址与密钥。套餐可用范围以 [阿里云接入说明](https://help.aliyun.com/zh/model-studio/other-tools-token-plan) 为准。
+1. 从菜单栏打开「AI 设置」（⌘, 或 Ctrl+,），选择供应商，填写 API Key 和接入点，测试后保存。可以添加自定义模型 ID，也可以从支持模型列表的 API 中选取。Qwen 百炼按量与 Qwen Token Plan 分别保存地址与密钥。套餐可用范围以 [阿里云接入说明](https://help.aliyun.com/zh/model-studio/other-tools-token-plan) 为准。
 2. 在右侧「AI 对话」选择模型。可以让应用在全文中检索，也可以限定当前页、指定页码，或右键将选中文字添加到对话。扫描件先在「文字识别」中运行 OCR。回复中的页码可点击跳转。
 3. 默认每轮发送的 PDF 摘录预算约为 2,400 Token，可在设置中调整。问题、限量的近期对话与本轮摘录会发给所选服务商，PDF 文件和全文索引保留在本机。
 
@@ -37,10 +37,12 @@ pnpm install --frozen-lockfile
 pnpm start
 ```
 
-`pnpm dev` 启动浏览器开发预览，`pnpm test` 运行回归测试，`pnpm package` 在当前系统生成本地安装包。
+`pnpm dev` 启动浏览器开发预览，`pnpm test` 运行回归测试，`pnpm package` 在当前系统生成本地安装包。在 macOS 上运行 `pnpm package:mac-intel` 可单独构建 Intel 版 DMG 和 ZIP。
 
 ## 安装与开发计划
 
-公开的预览安装包由 GitHub Actions 构建并上传到 Releases。预览包在 macOS 上没有 Developer ID 签名和公证，在 Windows 上没有 Authenticode 签名。发布流程、跨平台验收和签名自动更新见开发计划。 [GitHub Releases](https://github.com/MCBT894/airs-odes/releases) · [开发计划](docs/roadmap.md)
+Mac 用户请在「关于本机」查看芯片或处理器。Apple 芯片选择 `mac-arm64.dmg`，Intel 处理器选择 `mac-x64.dmg`。两种架构也均提供 ZIP 包。
+
+GitHub Actions 构建 Apple 芯片、Windows 和 Linux 预览包。Intel Mac 预览包单独构建后上传到同一发布页。预览包在 macOS 上没有 Developer ID 签名和公证，在 Windows 上没有 Authenticode 签名。发布流程、跨平台验收和签名自动更新见开发计划。 [GitHub Releases](https://github.com/MCBT894/airs-odes/releases) · [开发计划](docs/roadmap.md)
 
 项目源码采用 [MIT](LICENSE) 许可，第三方组件沿用各自许可证，打包时附带 PDF.js、pdf-lib 与 OCR 依赖的许可文件。

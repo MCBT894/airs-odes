@@ -1,6 +1,6 @@
 {
   "name": "airs-odes",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "风雅颂 · Airs & Odes, a local-first PDF reader",
   "author": "MCBT894",
   "license": "MIT",
@@ -16,6 +16,7 @@
     "start": "pnpm build && electron .",
     "test": "node --test",
     "package": "pnpm build && electron-builder --publish never",
+    "package:mac-intel": "pnpm build && electron-builder --publish never --mac --x64",
     "preview": "vite preview --host 127.0.0.1"
   },
   "devDependencies": {

@@ -409,7 +409,7 @@ dialog::backdrop { background: #24203c65; }
 #ai-settings { width: min(610px, 94vw); max-height: 90dvh; }
 .ai-settings-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
 .ai-settings-header h2 { font-size: 17px; margin: 0; }
-.ai-settings-header [data-pdf-guide] { margin-left: auto; }
+
 #ai-provider-form { display: grid; gap: 8px; }
 #ai-provider-form > label { margin: 5px 0 0; }
 #ai-provider-form textarea { margin: 0; }

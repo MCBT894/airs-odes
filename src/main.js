@@ -48,7 +48,7 @@ let pageClipboard;
 let clipboardSize = 0;
 const systemFiles = [];
 const desktop = window.airsDesktop;
-const suggestPdfGuide = setupPdfGuide(desktop);
+const pdfGuide = setupPdfGuide(desktop);
 let guidePending = false;
 let lastReaderState;
 
@@ -741,7 +741,7 @@ async function openNextSystemFile() {
   if (!systemFiles.length) {
     if (guidePending) {
       guidePending = false;
-      suggestPdfGuide?.();
+      pdfGuide?.suggest();
     }
     return;
   }
@@ -1288,13 +1288,10 @@ ui['export-text'].onclick = async () => {
   }
 };
 
-ui.releases.onclick = () => {
-  if (window.airsDesktop) {
-    void window.airsDesktop.openReleases().catch(() => status('无法打开下载页。'));
-  } else {
-    window.open('https://github.com/MCBT894/airs-odes/releases', '_blank', 'noopener,noreferrer');
-  }
-};
+if (!desktop) {
+  ui.releases.hidden = false;
+  ui.releases.onclick = () => window.open('https://github.com/MCBT894/airs-odes/releases', '_blank', 'noopener,noreferrer');
+}
 ui.previous.onclick = () => goTo(state.index - 1);
 ui.next.onclick = () => goTo(state.index + 1);
 ui.rotate.onclick = () => editPage(0);
@@ -1415,6 +1412,11 @@ document.addEventListener('close', () => void openNextSystemFile(), true);
 desktop?.pageClipboard.onSize((size) => {
   clipboardSize = size;
   organizer.sync(current()?.number, pageBusy(), clipboardSize);
+});
+desktop?.onPreferences((panel) => {
+  if (document.querySelector('dialog[open]')) return;
+  if (panel === 'ai') aiChat.openSettings();
+  if (panel === 'pdf') pdfGuide?.show();
 });
 desktop?.pdfGuide.onOffer(() => {
   guidePending = true;

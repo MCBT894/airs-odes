@@ -64,8 +64,9 @@ export function setupPdfGuide(desktop) {
     }
   };
   close.onclick = () => dialog.close();
-  return () => {
+  function suggest() {
     try { if (localStorage.getItem(seenKey)) return; } catch {}
     show(true);
-  };
+  }
+  return { show, suggest };
 }
