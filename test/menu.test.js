@@ -25,3 +25,15 @@ for (const platform of ['darwin', 'win32', 'linux']) {
     assert.deepEqual(calls, ['ai', 'pdf', 'downloads']);
   });
 }
+
+test('Edit > Size routes page commands alongside native text editing', () => {
+  for (const platform of ['darwin', 'win32', 'linux']) {
+    const calls = [];
+    const menu = applicationMenu(platform, { page: action => calls.push(action) });
+    const edit = menu.find(item => item.label === '编辑').submenu;
+    assert.ok(edit.some(item => item.role === 'paste'));
+    const sizes = edit.find(item => item.label === '尺寸').submenu;
+    sizes.find(item => item.label === '统一所有页面…').click();
+    assert.deepEqual(calls, ['size']);
+  }
+});

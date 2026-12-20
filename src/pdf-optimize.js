@@ -1,3 +1,5 @@
+import { resizePages } from './pdf-resize.js';
+import { orient } from './page-size.js';
 import { cleanScan, findMissedLines } from './scan-cleanup.js';
 import { ocrResult } from './ocr-model.js';
 import { appendOcrText } from './pdf-ocr.js';
@@ -8,6 +10,7 @@ export async function optimizePdf(pdf, pages, { language, fontBytes, signal, onP
   const lib = await import('pdf-lib');
   const output = await lib.PDFDocument.create();
   const ocr = new Map();
+  const resized = [];
   let index = 0;
   let recoveringLines = false;
   const pendingWorker = createOcrWorker(language, ({ status, progress }) => {
@@ -38,6 +41,9 @@ export async function optimizePdf(pdf, pages, { language, fontBytes, signal, onP
         const width = render.viewport.width / render.viewport.scale;
         const height = render.viewport.height / render.viewport.scale;
         const target = output.addPage([width, height]);
+        if (pages[index].size) {
+          resized.push({ number: index + 1, size: orient(pages[index].size, page.rotate + rotation) });
+        }
         embedGrayScan(target, gray, canvas.width, canvas.height, lib);
 
         if (gray.some((value) => value < 220)) {
@@ -88,6 +94,7 @@ export async function optimizePdf(pdf, pages, { language, fontBytes, signal, onP
     }
     signal.throwIfAborted();
     appendOcrText(output, output.getPages(), ocr, fontBytes, lib, { fitSpaces: true });
+    resizePages(output, output.getPages(), resized, lib);
     const bytes = await output.save();
     signal.throwIfAborted();
     return bytes;

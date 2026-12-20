@@ -1,3 +1,4 @@
+import { fitPage, orient } from './page-size.js';
 import { buildTextLayer, paint } from './pdf-view.js';
 import { normalizeRotation } from './pdf-edit.js';
 import { createAnnotationLayer } from './annotation-layer.js';
@@ -32,16 +33,19 @@ export function createContinuousView(stage, container, source, firstPage, option
     const frame = { number, paper, content, text, marks, page: number === 1 ? firstPage : null };
     byNumber.set(number, frame);
     observer.observe(paper);
-    dimensions(frame);
     return frame;
   }
 
   function dimensions(frame) {
     const rotation = frame.rotation ?? 0;
     const natural = frame.page?.getViewport({ scale: 1, rotation: normalizeRotation(frame.page.rotate + rotation) }) ?? first;
-    frame.naturalWidth = natural.width;
-    frame.paper.style.setProperty('--page-width', natural.width + 'px');
-    frame.paper.style.setProperty('--page-height', natural.height + 'px');
+    const sheet = frame.size ? orient(frame.size, (frame.page?.rotate ?? 0) + rotation) : natural;
+    frame.fit = fitPage(natural, sheet);
+    frame.naturalWidth = sheet.width;
+    frame.paper.style.setProperty('--page-width', sheet.width + 'px');
+    frame.paper.style.setProperty('--page-height', sheet.height + 'px');
+    frame.content.style.left = 'calc(' + frame.fit.x + 'px * var(--document-scale))';
+    frame.content.style.top = 'calc(' + frame.fit.y + 'px * var(--document-scale))';
   }
 
   function pageAt(y) {
@@ -120,7 +124,7 @@ export function createContinuousView(stage, container, source, firstPage, option
   }
 
   function render(frame) {
-    if (frame.render?.scale === scale || frame.viewport?.scale === scale && !frame.invalid) return;
+    if (frame.render?.scale === scale || frame.viewport?.scale === scale * frame.fit.scale && !frame.invalid) return;
     if (frame.viewport && options.keep(frame)) return;
     frame.canvasTask?.cancel();
     const request = { scale, rotation: frame.rotation };
@@ -128,7 +132,7 @@ export function createContinuousView(stage, container, source, firstPage, option
     void load(frame).then(async (page) => {
       if (frame.render !== request || disposed) return;
       const canvas = document.createElement('canvas');
-      const result = paint(page, canvas, request.scale, request.rotation, {
+      const result = paint(page, canvas, request.scale * frame.fit.scale, request.rotation, {
         pixelRatio: Math.min(window.devicePixelRatio || 1, 2), annotations: true,
       });
       frame.canvasTask = result.task;
@@ -194,9 +198,10 @@ export function createContinuousView(stage, container, source, firstPage, option
       byNumber.delete(number);
       if (position?.frame === frame) position = null;
     }
-    ordered = layout.map(({ number, rotation }, index) => {
+    ordered = layout.map(({ number, rotation, size }, index) => {
       const frame = byNumber.get(number) ?? makeFrame(number);
-      if (frame.rotation !== rotation) {
+      if (frame.rotation !== rotation || frame.size !== size) {
+        frame.size = size;
         frame.rotation = rotation;
         unmount(frame);
         dimensions(frame);
@@ -273,8 +278,8 @@ export function createContinuousView(stage, container, source, firstPage, option
       const paper = frame.paper.getBoundingClientRect();
       const [x0, y0] = viewport?.convertToPdfPoint(0, 0) ?? [];
       const [x, y] = point && viewport ? viewport.convertToViewportPoint(point[0] ?? x0, point[1] ?? y0) : [0, 0];
-      stage.scrollBy(paper.left - stageBox.left + x - (center ? stageBox.width / 2 : 34),
-        paper.top - stageBox.top + y - (center ? stageBox.height / 2 : 30));
+      stage.scrollBy(paper.left - stageBox.left + x + (point ? frame.fit.x * scale : 0) - (center ? stageBox.width / 2 : 34),
+        paper.top - stageBox.top + y + (point ? frame.fit.y * scale : 0) - (center ? stageBox.height / 2 : 30));
       scrollTarget = stage.scrollTop;
       mounted.add(frame);
       render(frame);
@@ -284,7 +289,7 @@ export function createContinuousView(stage, container, source, firstPage, option
     } else {
       try {
         const page = await load(frame);
-        jump(page.getViewport({ scale, rotation: normalizeRotation(page.rotate + frame.rotation) }));
+        jump(page.getViewport({ scale: scale * frame.fit.scale, rotation: normalizeRotation(page.rotate + frame.rotation) }));
       } catch (error) {
         if (!disposed && request === navigation) options.error(frame.number, error);
       }

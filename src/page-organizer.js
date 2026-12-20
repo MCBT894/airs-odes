@@ -23,7 +23,7 @@ export function createPageOrganizer(panel, { navigate, move, perform }) {
       const action = button.dataset.pageAction;
       if (action === 'all') button.textContent = count === rows.size ? '取消全选' : '全选';
       button.disabled = busy || !rows.size || (action === 'paste' ? !copiedCount :
-        action !== 'all' && (!count || action === 'remove' && count === rows.size));
+        !['all', 'blank', 'insert'].includes(action) && (!count || action === 'remove' && count === rows.size));
     }
     for (const [number, { row, preview, checkbox }] of rows) {
       const checked = selected.has(number);
@@ -137,8 +137,8 @@ export function createPageOrganizer(panel, { navigate, move, perform }) {
     source = nextSource;
     rows.clear();
     const fragment = document.createDocumentFragment();
-    const { layout, pdf } = source;
-    observer = observePagePreviews(list, pdf, 52, 64);
+    const { layout } = source;
+    observer = observePagePreviews(list, source, 52, 64);
     for (const [index, { number, rotation }] of layout.entries()) {
       const row = document.createElement('li');
       row.className = 'organizer-page';
@@ -193,6 +193,14 @@ export function createPageOrganizer(panel, { navigate, move, perform }) {
   }
 
   return {
+    clear() {
+      observer?.disconnect();
+      rows.clear();
+      selected.clear();
+      source = anchor = null;
+      list.replaceChildren();
+    },
+    selected: () => [...selected],
     rebuild,
     show(nextSource, active) {
       if (source !== nextSource) rebuild(nextSource, active);

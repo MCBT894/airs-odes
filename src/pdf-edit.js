@@ -1,3 +1,4 @@
+import { resizePages } from './pdf-resize.js';
 import { appendOcrText } from './pdf-ocr.js';
 import { writePdfOutline } from './pdf-outline.js';
 import { defaultHighlightColor, isHighlight } from './annotation-colors.js';
@@ -134,6 +135,7 @@ export async function exportPdf(bytes, layout, annotations, ocr = new Map(), fon
 
   appendOcrText(pdf, pages, new Map([...ocr].filter(([number]) => included.has(number))), fontBytes, { PDFString });
   if (outline) writePdfOutline(pdf, pages, outline, lib);
+  resizePages(pdf, pages, layout, lib);
   if (order.length > layout.length) {
     for (let index = order.length - 1; index >= layout.length; index--) pdf.removePage(index);
     discardRemovedPages(pdf, order.slice(layout.length), lib);

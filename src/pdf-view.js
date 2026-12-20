@@ -1,6 +1,7 @@
 import { AnnotationMode, getDocument, GlobalWorkerOptions, TextLayer } from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { normalizeRotation } from './pdf-edit.js';
+import { fitPage, orient } from './page-size.js';
 import { positionedLines } from './ocr-model.js';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
@@ -30,7 +31,8 @@ export function paint(page, canvas, scale, rotation, options = {}) {
   return { viewport, task };
 }
 
-export function observePagePreviews(root, pdf, width, height) {
+export function observePagePreviews(root, { pdf, layout }, width, height) {
+  const sizes = new Map(layout.map(({ number, size }) => [number, size]));
   const observer = new IntersectionObserver((entries) => {
     for (const { target, isIntersecting } of entries) {
       if (!isIntersecting || !target.isConnected) continue;
@@ -41,7 +43,13 @@ export function observePagePreviews(root, pdf, width, height) {
       void pdf.getPage(number).then((page) => {
         if (!canvas.isConnected) return;
         const natural = page.getViewport({ scale: 1, rotation: normalizeRotation(page.rotate + rotation) });
-        return paint(page, canvas, Math.min(width / natural.width, height / natural.height), rotation,
+        const size = sizes.get(number);
+        const sheet = size ? orient(size, page.rotate + rotation) : natural;
+        const ratio = Math.min(width / sheet.width, height / sheet.height);
+        const fit = fitPage(natural, sheet);
+        canvas.style.boxSizing = 'content-box';
+        canvas.style.padding = Math.max(0, fit.y * ratio) + 'px ' + Math.max(0, fit.x * ratio) + 'px';
+        return paint(page, canvas, ratio * fit.scale, rotation,
           { pixelRatio: Math.min(window.devicePixelRatio || 1, 2) }).task.promise;
       }).catch(() => canvas.remove());
     }

@@ -317,6 +317,10 @@ function registerWorkspaces(root) {
     open: () => { void chooseFiles(focusedWorkspace() ?? create()).catch(console.error); },
     closeTab: () => closeTab(focusedWorkspace()?.active),
     closeWindow: () => focusedWorkspace()?.window.close(),
+    page: (action) => {
+      const tab = focusedWorkspace()?.active;
+      if (tab?.ready) tab.view.webContents.send('airs:page-action', action);
+    },
     preferences: (panel) => showPreferences((focusedWorkspace() ?? create()).active, panel),
     downloads: () => {
       const url = 'https://github.com/MCBT894/airs-odes/releases';

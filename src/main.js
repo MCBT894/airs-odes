@@ -2,6 +2,8 @@ import './style.css';
 import { appendPdfPages, exportPdf } from './pdf-edit.js';
 import { loadPdf, observePagePreviews } from './pdf-view.js';
 import { createContinuousView } from './continuous-view.js';
+import { showSizeDialog } from './size-dialog.js';
+import { orient } from './page-size.js';
 import { createPageOrganizer } from './page-organizer.js';
 import { runOcr } from './ocr-queue.js';
 import { createOutlinePanel } from './outline-panel.js';
@@ -24,7 +26,7 @@ const ui = Object.fromEntries([
   'ocr-progress-errors', 'cancel-ocr', 'close-ocr', 'pages-tab', 'outline-tab',
   'outline-panel', 'selection-menu', 'add-outline', 'add-ai-context', 'notes-tab', 'ocr-tab', 'ocr-panel', 'ai-tab', 'ai-panel',
   'shape-color', 'shape-width',
-  'organizer-tab', 'organizer-panel', 'optimize-pdf',
+  'page-size', 'undo-page', 'redo-page', 'insert-file', 'organizer-tab', 'organizer-panel', 'optimize-pdf',
   'optimize-dialog', 'optimize-form', 'optimize-range', 'optimize-language',
   'optimize-progress', 'optimize-status', 'optimize-cancel', 'optimize-submit',
 ].map((id) => [id, byId(id)]));
@@ -160,7 +162,9 @@ function controls() {
   ui.next.disabled = !count || state.index === count - 1;
   ui['move-up'].disabled = ui.previous.disabled || pageBusy();
   ui['move-down'].disabled = ui.next.disabled || pageBusy();
-  ui.rotate.disabled = !count || pageBusy();
+  ui.rotate.disabled = ui['page-size'].disabled = !count || pageBusy();
+  ui['undo-page'].disabled = !state.source?.undo.length || pageBusy();
+  ui['redo-page'].disabled = !state.source?.redo.length || pageBusy();
   for (const id of ['recognize', 'recognize-all', 'language', 'save', 'export-md', 'optimize-pdf']) {
     ui[id].disabled = !count || pageBusy();
   }
@@ -372,7 +376,7 @@ function loadPageAnnotations(source, number) {
   if (!source.annotationLoads.has(number)) {
     const pdf = source.pdf;
     const task = pdf.getPage(number).then((page) => {
-      if (source === state.source) view.measure(page);
+      if (source === state.source && pdf === source.pdf) view.measure(page);
       return readAnnotations(page, async (pageNumber) => {
         source.shapeMetadata ??= import('./pdf-shapes.js').then(({ readPdfShapes }) => readPdfShapes(source.bytes)).catch((error) => {
           console.error('PDF shape metadata:', error);
@@ -552,8 +556,8 @@ textHighlight.onclick = () => {
   status('已高亮所选文字');
 };
 
-function pageCoordinates({ paper, viewport }) {
-  const bounds = paper.getBoundingClientRect();
+function pageCoordinates({ content, viewport }) {
+  const bounds = content.getBoundingClientRect();
   const rx = viewport.width / bounds.width;
   const ry = viewport.height / bounds.height;
   return { bounds, rx, ry, toPdf: (x, y) => viewport.convertToPdfPoint(x * rx, y * ry) };
@@ -621,7 +625,7 @@ function buildPageList() {
   thumbnailObserver?.disconnect();
   ui.pages.replaceChildren();
   const source = state.source;
-  thumbnailObserver = observePagePreviews(ui.pages, source.pdf, 87, 107);
+  thumbnailObserver = observePagePreviews(ui.pages, source, 87, 107);
   source.layout.forEach(({ number, rotation }, index) => {
     const button = document.createElement('button');
     button.type = 'button';
@@ -665,7 +669,7 @@ function goTo(index, point, center = false) {
 }
 
 async function openFile(file) {
-  if (!file || pageBusy()) return;
+  if (!file || pageBusy() || document.querySelector('dialog[open]')) return;
   if (state.dirty && !window.confirm('另开文档会舍弃尚未导出的改动。继续打开？')) return;
   state.editing = true;
   controls();
@@ -682,7 +686,7 @@ async function openFile(file) {
     cancelGesture();
     view?.destroy();
     state.source = {
-      bytes, pdf, task, name: file.name, ocr: new Map(),
+      bytes, pdf, task, name: file.name, ocr: new Map(), undo: [], redo: [],
       outline: null, outlineLoad: null, outlineRevision: 0,
       pdfAnnotations: new Map(), annotationEdits: new Map(), annotationLoads: new Map(), annotationsLoading: true,
       layout: Array.from({ length: pdf.numPages }, (_, index) => ({ number: index + 1, rotation: 0 })),
@@ -705,6 +709,7 @@ async function openFile(file) {
     controls();
     view = makeReaderView(firstPage);
     buildPageList();
+    organizer.clear();
     if (!ui['organizer-panel'].hidden) organizer.rebuild(state.source, current().number);
     showText();
     goTo(0);
@@ -758,14 +763,80 @@ async function openNextSystemFile() {
   if (systemFiles.length) void openNextSystemFile();
 }
 
+function snapshotPages() {
+  return { layout: structuredClone(state.source.layout), index: state.index, selection: organizer.selected() };
+}
+
+function recordPages() {
+  const { undo, redo } = state.source;
+  undo.push(snapshotPages());
+  if (undo.length > 50) undo.shift();
+  redo.length = 0;
+}
+
+function restorePages(action) {
+  const source = state.source;
+  if (!source || pageBusy() || !source[action].length) return;
+  source[action === 'undo' ? 'redo' : 'undo'].push(snapshotPages());
+  const { layout, index, selection } = source[action].pop();
+  source.layout = layout;
+  state.index = index;
+  state.selectedAnnotation = null;
+  refreshPageLayout(selection);
+  status(action === 'undo' ? '已撤销页面操作' : '已重做页面操作');
+}
+
+function applySizes(changes) {
+  if (!changes.size) return status('已是原始尺寸');
+  recordPages();
+  for (const page of state.source.layout) {
+    if (!changes.has(page.number)) continue;
+    const size = changes.get(page.number);
+    if (size) page.size = size;
+    else delete page.size;
+  }
+  refreshPageLayout();
+  status('已调整 ' + changes.size + ' 页的尺寸 · 导出副本以保存');
+}
+
+async function pageAction(action) {
+  if (document.querySelector('dialog[open]')) return;
+  const source = state.source;
+  if (!source) return status('请先打开 PDF');
+  if (pageBusy()) return status('请等待当前操作完成');
+  if (action === 'organize') return showInspector('organizer');
+  if (action === 'undo' || action === 'redo') return restorePages(action);
+  if (action === 'reset') return applySizes(new Map(source.layout.filter(page => page.size).map(page => [page.number, undefined])));
+  state.editing = true;
+  controls();
+  status('正在读取页面尺寸…');
+  try {
+    const selected = new Set(organizer.selected());
+    await showSizeDialog(source, state.index, selected, action === 'size' ? 'all' : action, selectPages, applySizes);
+    status('可预览页面尺寸并应用调整');
+  } catch (error) {
+    status('无法读取页面尺寸。' + error.message);
+  } finally {
+    state.editing = false;
+    controls();
+  }
+}
+
+desktop?.onPageAction(pageAction);
+ui['page-size'].onclick = () => pageAction('size');
+ui['undo-page'].onclick = () => restorePages('undo');
+ui['redo-page'].onclick = () => restorePages('redo');
+
 function editPage(direction) {
   if (pageBusy()) return;
   const layout = state.source.layout;
   if (direction === 0) {
+    recordPages();
     current().rotation = (current().rotation + 90) % 360;
   } else {
     const next = state.index + direction;
     if (next < 0 || next >= layout.length) return;
+    recordPages();
     [layout[state.index], layout[next]] = [layout[next], layout[state.index]];
     state.index = next;
   }
@@ -803,20 +874,59 @@ function movePages(numbers, target, after) {
   const index = layout.slice(0, targetIndex + Number(after)).filter(({ number }) => !selected.has(number)).length;
   const reordered = rest.slice(0, index).concat(layout.filter(({ number }) => selected.has(number)), rest.slice(index));
   if (reordered.every((page, position) => page === layout[position])) return;
+  recordPages();
   source.layout = reordered;
   state.index = reordered.indexOf(active);
   refreshPageLayout();
   status('已移动 ' + numbers.length + ' 页');
 }
 
-async function organizePages(action, numbers) {
+async function pagesToInsert(file, reference) {
+  const { PDFDocument } = await import('pdf-lib');
+  if (file) {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const pdf = await PDFDocument.load(bytes, { updateMetadata: false });
+    const count = pdf.getPageCount();
+    if (!count) throw new Error('所选文档没有页面。');
+    return { bytes, ocr: Array(count).fill(null) };
+  }
+  const page = await state.source.pdf.getPage(reference.number);
+  const size = orient(reference.size ?? page.getViewport({ scale: 1, rotation: 0 }), page.rotate + reference.rotation);
+  const pdf = await PDFDocument.create();
+  pdf.addPage([size.width, size.height]);
+  return { bytes: await pdf.save(), ocr: [null] };
+}
+
+async function organizePages(action, numbers, file) {
   const source = state.source;
   if (!source || pageBusy()) return;
   const selected = new Set(numbers);
+  if (action === 'size') return pageAction('selected');
+  if (action === 'left' || action === 'right') {
+    recordPages();
+    for (const page of source.layout) {
+      if (selected.has(page.number)) page.rotation = (page.rotation + (action === 'left' ? 270 : 90)) % 360;
+    }
+    refreshPageLayout(numbers);
+    status('已旋转 ' + numbers.length + ' 页');
+    return;
+  }
+  if (action === 'insert' && !file) {
+    const picker = ui['insert-file'];
+    picker.value = '';
+    picker.onchange = () => {
+      picker.onchange = null;
+      if (picker.files[0] && source === state.source) void organizePages('insert', numbers, picker.files[0]);
+    };
+    picker.click();
+    return;
+  }
+  if (action === 'extract') return savePdf(selected);
   if (action === 'remove') {
     if (!selected.size || selected.size === source.layout.length) return;
     const active = current();
     const index = source.layout.slice(0, state.index).filter(({ number }) => !selected.has(number)).length;
+    recordPages();
     source.layout = source.layout.filter(({ number }) => !selected.has(number));
     state.index = selected.has(active.number) ? Math.min(index, source.layout.length - 1) : source.layout.indexOf(active);
     if (selected.has(state.selectedAnnotation?.pageNumber)) state.selectedAnnotation = null;
@@ -832,11 +942,18 @@ async function organizePages(action, numbers) {
   try {
     const layout = source.layout.filter(({ number }) => selected.has(number));
     const insertAt = (layout.length ? source.layout.indexOf(layout.at(-1)) : state.index) + 1;
-    const copied = action === 'paste' ? (desktop ? await desktop.pageClipboard.paste() : pageClipboard) : {
-      ocr: layout.map(({ number }) => structuredClone(source.ocr.get(number))),
-      bytes: await exportPdf(source.bytes, layout, state.annotations, undefined, undefined, undefined,
-        [...source.annotationEdits.values()]),
-    };
+    let copied;
+    if (action === 'paste') copied = desktop ? await desktop.pageClipboard.paste() : pageClipboard;
+    else if (action === 'blank' || action === 'insert') copied = await pagesToInsert(file, layout.at(-1) ?? current());
+    else {
+      // Keep OCR and size edits in source coordinates until the final export.
+      copied = {
+        ocr: layout.map(({ number }) => structuredClone(source.ocr.get(number))),
+        sizes: layout.map(({ size }) => size),
+        bytes: await exportPdf(source.bytes, layout.map(({ number, rotation }) => ({ number, rotation })),
+          state.annotations, undefined, undefined, undefined, [...source.annotationEdits.values()]),
+      };
+    }
     if (action === 'copy') {
       if (desktop) await desktop.pageClipboard.copy(copied);
       else pageClipboard = copied;
@@ -855,23 +972,31 @@ async function organizePages(action, numbers) {
     const added = copied.ocr.map((result, index) => {
       const number = firstNumber + index;
       if (result) source.ocr.set(number, result);
-      return { number, rotation: 0 };
+      return { number, rotation: 0, size: copied.sizes?.[index] };
     });
     for (const items of source.pdfAnnotations.values()) {
       for (const { id, pdfId } of items) {
         if (source.annotationEdits.has(id)) pdf.annotationStorage.setValue(pdfId, { noView: true, noPrint: true });
       }
     }
+    recordPages();
     Object.assign(source, { bytes, pdf, task, originalState: null, shapeMetadata: null });
     task = null;
     source.layout = source.layout.slice(0, insertAt).concat(added, source.layout.slice(insertAt));
     state.index = insertAt;
     refreshPageLayout(added.map(({ number }) => number), firstPage);
     void previous.destroy().catch(console.error);
+    // The new reader has no cached dimensions for previously measured pages.
+    for (const { number } of source.layout) {
+      if (number >= firstNumber) continue;
+      void pdf.getPage(number).then(page => {
+        if (source === state.source && pdf === source.pdf) view.measure(page);
+      }).catch(() => {});
+    }
     void Promise.all(added.map(({ number }) => loadPageAnnotations(source, number))).then(() => {
       if (source === state.source) showNotes();
     });
-    status((action === 'paste' ? '已粘贴 ' : '已创建 ') + added.length + ' 页' + (action === 'duplicate' ? '副本' : ''));
+    status((action === 'paste' ? '已粘贴 ' : '已插入 ') + added.length + ' 页' + (action === 'duplicate' ? '副本' : ''));
   } catch (error) {
     if (task) void task.destroy().catch(console.error);
     status('无法完成页面操作。' + error.message);
@@ -945,7 +1070,7 @@ ui.document.addEventListener('keydown', (event) => {
 
 ui.document.addEventListener('pointerdown', (event) => {
   const frame = view?.frameAt(event.target);
-  if (!frame?.viewport || !frame.marks.classList.contains('drawing') || event.button !== 0 || gesture ||
+  if (!frame?.viewport || !frame.content.contains(event.target) || !frame.marks.classList.contains('drawing') || event.button !== 0 || gesture ||
     event.target.closest('[data-annotation-id]')) return;
   document.getSelection().removeAllRanges();
   const { viewport, marks, number } = frame;
@@ -1012,24 +1137,26 @@ function download(data, type, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-ui.save.onclick = async () => {
+ui.save.onclick = () => savePdf();
+
+async function savePdf(selected) {
   const source = state.source;
   state.saving = true;
   controls();
   try {
     const snapshot = changes();
-    const layout = structuredClone(source.layout);
+    const layout = structuredClone(source.layout.filter(page => !selected || selected.has(page.number)));
     const annotations = structuredClone(state.annotations);
     const annotationEdits = structuredClone([...source.annotationEdits.values()]);
     const ocr = structuredClone(new Map([...source.ocr].filter(([, result]) => !result.native && result.text.trim())));
-    const outline = source.outlineRevision ? structuredClone(source.outline) : undefined;
+    const outline = selected ? [] : source.outlineRevision ? structuredClone(source.outline) : undefined;
     const fontBytes = ocr.size ? new Uint8Array(await (await fetch(ocrFontUrl)).arrayBuffer()) : undefined;
-    const contents = snapshot === source.originalState ? source.bytes
+    const contents = !selected && snapshot === source.originalState ? source.bytes
       : await exportPdf(source.bytes, layout, annotations, ocr, fontBytes, outline, annotationEdits);
-    const name = source.name.replace(/\.pdf$/i, '') + ' - 风雅颂.pdf';
+    const name = source.name.replace(/\.pdf$/i, '') + (selected ? ' - 提取页面.pdf' : ' - 风雅颂.pdf');
     if (window.airsDesktop) {
       if (await window.airsDesktop.exportFile(name, contents, 'pdf')) {
-        source.savedState = snapshot;
+        if (!selected) source.savedState = snapshot;
         updateDirty();
         status('已保存 PDF 副本');
       }
@@ -1043,7 +1170,7 @@ ui.save.onclick = async () => {
     state.saving = false;
     controls();
   }
-};
+}
 
 const optimizeDialog = ui['optimize-dialog'];
 const optimizeRange = ui['optimize-range'];
@@ -1083,7 +1210,7 @@ ui['optimize-form'].onsubmit = async (event) => {
   event.preventDefault();
   const source = state.source;
   if (!source || pageBusy()) return;
-  const pages = selectOptimizationPages(optimizeRange.value, source.layout);
+  const pages = selectPages(optimizeRange.value, source.layout);
   optimizeStatus.hidden = false;
   if (!pages.length) {
     optimizeStatus.textContent = '请输入 1 至 ' + source.layout.length + ' 之间的有效页码或范围。';
@@ -1135,7 +1262,7 @@ ui['optimize-form'].onsubmit = async (event) => {
   }
 };
 
-function selectOptimizationPages(value, layout) {
+function selectPages(value, layout) {
   if (value.trim() === '全部') return layout.map((page, index) => ({ ...page, index: index + 1 }));
   const selected = new Set();
   for (const part of value.split(/[,，、]/u)) {

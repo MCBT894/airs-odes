@@ -448,3 +448,15 @@ dialog::backdrop { background: #24203c65; }
   .topbar { gap: 8px; padding-inline: 9px; }
   .file-actions #export-md { display: none; }
 }
+
+#size-dialog { width: min(428px, 92vw); }
+#size-title { margin: 0 0 16px; font-size: 17px; }
+#size-form label { display: block; margin-top: 12px; flex: 1; min-width: 0; }
+#size-form :is(input, select) { width: 100%; margin-top: 5px; }
+#size-form input { border: 1px solid var(--line); border-radius: 6px; font: inherit; padding: 8px 12px; }
+.size-row { display: flex; gap: 12px; }
+.size-preview { margin-top: 16px; padding: 12px; display: flex; align-items: center; gap: 16px; border-radius: 8px; background: #efedf6; color: var(--ink); }
+.size-sheet { flex: none; background: white; box-shadow: 0 1px 4px #29241d30; display: grid; place-items: center; }
+.size-sheet div { background: #d1cdec; border: 1px solid #8b83bd; }
+#size-result { white-space: pre-line; line-height: 1.7; }
+#size-form p { line-height: 1.65; margin-bottom: 16px; }
