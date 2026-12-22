@@ -36,6 +36,7 @@ export async function createOcrWorker(language, logger) {
 
 export async function runOcr(pdf, pages, {
   language, concurrency, signal, onProgress, onResult, shouldSkip, force = false,
+  hasText = hasNativeText, scale = 2.8,
 }) {
   const report = { done: 0, recognized: 0, blank: 0, skipped: 0, failed: [] };
   const inFlight = new Map();
@@ -67,7 +68,7 @@ export async function runOcr(pdf, pages, {
           }
           page = await pdf.getPage(number);
           signal.throwIfAborted();
-          const native = hasNativeText(await page.getTextContent());
+          const native = hasText(await page.getTextContent());
           if (!force && native) {
             report.skipped++;
             continue;
@@ -83,7 +84,7 @@ export async function runOcr(pdf, pages, {
           }
           signal.throwIfAborted();
           canvas = document.createElement('canvas');
-          render = paint(page, canvas, 2.8, rotation, { pixelLimit: 5_000_000 });
+          render = paint(page, canvas, scale, rotation, { pixelLimit: 5_000_000 });
           await waitForTask(render.task.promise, signal);
           const { data } = await waitForTask(worker.recognize(canvas, {}, { blocks: true, text: true }), signal);
           const { viewport } = render;

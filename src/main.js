@@ -26,7 +26,7 @@ const ui = Object.fromEntries([
   'ocr-progress-errors', 'cancel-ocr', 'close-ocr', 'pages-tab', 'outline-tab',
   'outline-panel', 'selection-menu', 'add-outline', 'add-ai-context', 'notes-tab', 'ocr-tab', 'ocr-panel', 'ai-tab', 'ai-panel',
   'shape-color', 'shape-width',
-  'page-size', 'undo-page', 'redo-page', 'insert-file', 'organizer-tab', 'organizer-panel', 'optimize-pdf',
+  'page-size', 'undo-page', 'redo-page', 'insert-file', 'organizer-tab', 'organizer-panel', 'web-edit',
   'optimize-dialog', 'optimize-form', 'optimize-range', 'optimize-language',
   'optimize-progress', 'optimize-status', 'optimize-cancel', 'optimize-submit',
 ].map((id) => [id, byId(id)]));
@@ -165,7 +165,7 @@ function controls() {
   ui.rotate.disabled = ui['page-size'].disabled = !count || pageBusy();
   ui['undo-page'].disabled = !state.source?.undo.length || pageBusy();
   ui['redo-page'].disabled = !state.source?.redo.length || pageBusy();
-  for (const id of ['recognize', 'recognize-all', 'language', 'save', 'export-md', 'optimize-pdf']) {
+  for (const id of ['recognize', 'recognize-all', 'language', 'save', 'export-md', 'web-edit']) {
     ui[id].disabled = !count || pageBusy();
   }
   organizer.sync(current()?.number, pageBusy(), clipboardSize);
@@ -805,6 +805,7 @@ async function pageAction(action) {
   if (!source) return status('请先打开 PDF');
   if (pageBusy()) return status('请等待当前操作完成');
   if (action === 'organize') return showInspector('organizer');
+  if (action === 'clean-scan' || action === 'split-spreads') return showOptimization(action);
   if (action === 'undo' || action === 'redo') return restorePages(action);
   if (action === 'reset') return applySizes(new Map(source.layout.filter(page => page.size).map(page => [page.number, undefined])));
   state.editing = true;
@@ -1182,14 +1183,19 @@ const optimizeSubmit = ui['optimize-submit'];
 let optimizeJob;
 
 optimizeLanguage.replaceChildren(...Array.from(ui.language.options, (option) => option.cloneNode(true)));
-ui['optimize-pdf'].onclick = () => {
-  if (!state.source || pageBusy()) return;
-  optimizeRange.value = String(state.index + 1);
+function showOptimization(action) {
+  const split = action === 'split-spreads';
+  optimizeDialog.dataset.action = action;
+  byId('optimize-title').textContent = split ? '切页重排' : '扫描件清理';
+  byId('clean-description').hidden = split;
+  byId('split-description').hidden = !split;
+  optimizeSubmit.textContent = split ? '切页并导出' : '清理并导出';
+  optimizeRange.value = split ? '全部' : String(state.index + 1);
   optimizeStatus.hidden = optimizeProgress.hidden = true;
   optimizeLanguage.value = ui.language.value;
   optimizeDialog.showModal();
   optimizeRange.select();
-};
+}
 optimizeCancel.onclick = () => {
   if (!optimizeJob) {
     optimizeDialog.close();
@@ -1226,20 +1232,38 @@ ui['optimize-form'].onsubmit = async (event) => {
   optimizeProgress.value = 0;
   optimizeStatus.textContent = '正在准备优化…';
   try {
-    const [{ optimizePdf }, font] = await Promise.all([import('./pdf-optimize.js'), fetch(ocrFontUrl, { signal })]);
+    const split = optimizeDialog.dataset.action === 'split-spreads';
+    const count = split ? pages.length * 2 : pages.length;
+    const [{ optimizePdf, splitSpreads }, font] = await Promise.all([import('./pdf-optimize.js'), fetch(ocrFontUrl, { signal })]);
     if (!font.ok) throw new Error('无法加载文字层字体。');
-    const bytes = await optimizePdf(source.pdf, pages, {
+    const options = {
       language: optimizeLanguage.value,
       fontBytes: new Uint8Array(await font.arrayBuffer()),
       signal,
-      onProgress(index, fraction) {
-        optimizeProgress.value = (index + fraction) / pages.length;
-        optimizeStatus.textContent = index + fraction === pages.length ? '正在生成 PDF…'
-          : '正在优化第 ' + pages[index].index + ' 页（' + (index + 1) + ' / ' + pages.length + '）';
-      },
-    });
+    };
+    let bytes;
+    if (split) {
+      optimizeStatus.textContent = '正在切分双页…';
+      bytes = await splitSpreads(source, pages, {
+        ...options,
+        onProgress({ fraction, done }) {
+          optimizeProgress.value = fraction;
+          optimizeStatus.textContent = done === count ? '正在生成 PDF…'
+            : '正在检查文字并按需识别 · 已处理 ' + done + ' / ' + count + ' 页';
+        },
+      });
+    } else {
+      bytes = await optimizePdf(source.pdf, pages, {
+        ...options,
+        onProgress(index, fraction) {
+          optimizeProgress.value = (index + fraction) / count;
+          optimizeStatus.textContent = index + fraction === count ? '正在生成 PDF…'
+            : '正在清理第 ' + pages[index].index + ' 页（' + (index + 1) + ' / ' + count + '）';
+        },
+      });
+    }
     signal.throwIfAborted();
-    const name = source.name.replace(/\.pdf$/i, '') + ' - 优化.pdf';
+    const name = source.name.replace(/\.pdf$/i, '') + (split ? ' - 切页重排.pdf' : ' - 优化.pdf');
     optimizeCancel.disabled = true;
     if (window.airsDesktop) {
       const saved = await window.airsDesktop.exportFile(name, bytes, 'pdf');
@@ -1250,7 +1274,7 @@ ui['optimize-form'].onsubmit = async (event) => {
     } else {
       download(bytes, 'application/pdf', name);
     }
-    status('已导出优化 PDF · ' + pages.length + ' 页');
+    status('已导出优化 PDF · ' + count + ' 页');
     optimizeDialog.close();
   } catch (error) {
     optimizeStatus.textContent = signal.aborted ? '已停止优化。' : '无法优化 PDF。' + (error.message ?? error);
@@ -1416,6 +1440,12 @@ ui['export-text'].onclick = async () => {
 };
 
 if (!desktop) {
+  const editMenu = ui['web-edit'];
+  editMenu.hidden = false;
+  editMenu.onchange = () => {
+    void pageAction(editMenu.value);
+    editMenu.value = '';
+  };
   ui.releases.hidden = false;
   ui.releases.onclick = () => window.open('https://github.com/MCBT894/airs-odes/releases', '_blank', 'noopener,noreferrer');
 }

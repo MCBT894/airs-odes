@@ -3,8 +3,41 @@ import { orient } from './page-size.js';
 import { cleanScan, findMissedLines } from './scan-cleanup.js';
 import { ocrResult } from './ocr-model.js';
 import { appendOcrText } from './pdf-ocr.js';
-import { createOcrWorker, waitForTask } from './ocr-queue.js';
-import { paint } from './pdf-view.js';
+import { createOcrWorker, runOcr, waitForTask } from './ocr-queue.js';
+import { loadPdf, paint } from './pdf-view.js';
+import { splitPages } from './pdf-split.js';
+
+export async function splitSpreads(source, pages, { language, fontBytes, signal, onProgress }) {
+  const lib = await import('pdf-lib');
+  const output = await splitPages(source, pages, { signal, fontBytes }, lib);
+  signal.throwIfAborted();
+  const bytes = await output.save();
+  signal.throwIfAborted();
+
+  // Read the new page boxes so text detection and OCR use exactly the
+  // same visible bounds and rotation as the exported single pages.
+  const task = loadPdf(bytes);
+  const ocr = new Map();
+  try {
+    const pdf = await waitForTask(task.promise, signal);
+    const singles = output.getPages().map((_, i) => ({ number: i + 1, index: i + 1, rotation: 0 }));
+    const report = await runOcr(pdf, singles, {
+      language, signal, onProgress, concurrency: 2, scale: 300 / 72,
+      shouldSkip: () => false,
+      hasText: ({ items }) => items.some(({ str }) => str?.trim()),
+      onResult(number, result) {
+        if (result.text) ocr.set(number, result);
+      },
+    });
+    signal.throwIfAborted();
+    if (report.failed.length) throw new Error('切分后的第 ' + report.failed.join('、') + ' 页识别失败。');
+  } finally {
+    await task.destroy();
+  }
+  if (!ocr.size) return bytes;
+  appendOcrText(output, output.getPages(), ocr, fontBytes, lib);
+  return output.save();
+}
 
 export async function optimizePdf(pdf, pages, { language, fontBytes, signal, onProgress }) {
   const lib = await import('pdf-lib');

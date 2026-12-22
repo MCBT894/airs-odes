@@ -32,6 +32,10 @@ function applicationMenu(platform, actions) {
         { label: '恢复所有页面原尺寸', click: () => actions.page('reset') },
       ] },
       { label: '整理页面', click: () => actions.page('organize') },
+      { label: 'PDF 优化', submenu: [
+        { label: '扫描件清理…', click: () => actions.page('clean-scan') },
+        { label: '切页重排…', click: () => actions.page('split-spreads') },
+      ] },
       { label: '撤销页面操作', click: () => actions.page('undo') },
       { label: '重做页面操作', click: () => actions.page('redo') },
       ...(mac ? [separator, { label: '语音', submenu: [{ role: 'startSpeaking' }, { role: 'stopSpeaking' }] }] : []),

@@ -58,6 +58,7 @@ button:disabled, select:disabled { opacity: .46; cursor: default; }
 #filename { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #dirty { color: var(--accent); font-size: 11px; white-space: nowrap; }
 .file-actions, .tool-group { display: flex; gap: 6px; align-items: center; }
+#web-edit { width: 6em; }
 .toolbar { gap: 14px; }
 .annotation-tools { overflow-x: auto; }
 .annotation-tools button { padding-block: 5px; }
@@ -281,6 +282,8 @@ dialog::backdrop { background: #24203c65; }
 #ocr-progress-errors { color: var(--accent); overflow-wrap: anywhere; max-height: 7em; overflow-y: auto; }
 #ocr-dialog .dialog-actions { margin-top: 16px; }
 #optimize-dialog h2 { font-size: 16px; }
+#optimize-description { line-height: 1.65; }
+#split-description strong { color: var(--ink); }
 #optimize-dialog label { display: block; margin-bottom: 5px; }
 #optimize-dialog input, #optimize-dialog select { width: 100%; }
 #optimize-range { font: inherit; border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; }

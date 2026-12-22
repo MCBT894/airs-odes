@@ -37,3 +37,15 @@ test('Edit > Size routes page commands alongside native text editing', () => {
     assert.deepEqual(calls, ['size']);
   }
 });
+
+test('Edit > PDF optimization dispatches both export modes on every platform', () => {
+  for (const platform of ['darwin', 'win32', 'linux']) {
+    const calls = [];
+    const menu = applicationMenu(platform, { page: action => calls.push(action) });
+    const edit = menu.find(item => item.label === '编辑').submenu;
+    const optimize = edit.find(item => item.label === 'PDF 优化').submenu;
+    optimize.find(item => item.label === '扫描件清理…').click();
+    optimize.find(item => item.label === '切页重排…').click();
+    assert.deepEqual(calls, ['clean-scan', 'split-spreads']);
+  }
+});
