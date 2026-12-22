@@ -28,4 +28,8 @@
 
 ## 发行流程
 
-CI 验证测试和前端构建。推送版本与 `package.json` 相符的 `v*` 标签时，`Desktop packages` 工作流会在三种操作系统全部打包成功后发布 GitHub 预发行版及 SHA-256 校验文件。也可在主分支手动运行工作流，填写已有的版本标签，从该标签重新打包和发布。标签留空时，仅在 Actions 中保存构建产物。首批矩阵是 macOS Apple Silicon、Windows x64 和 Linux x64。正式自动更新需要签名凭据和两版真实签名包完成升级验证。
+CI 验证测试和前端构建。推送版本与 `package.json` 相符的 `v*` 标签时，`Desktop packages` 工作流会在三种操作系统全部打包成功后发布 GitHub 预发行版及 SHA-256 校验文件。也可在主分支手动运行工作流，填写已有的版本标签，从该标签重新打包和发布。标签留空时，仅在 Actions 中保存构建产物。
+
+从 v0.8.0 起，macOS 的 arm64、x64 在同一次打包中生成共用的 `latest-mac.yml`，两份 ZIP 均需发布对应的 `.blockmap`。Windows x64 需发布 NSIS 安装包、对应的 `.blockmap` 和 `latest.yml`。Linux x64 的 AppImage 含内嵌分块信息，另需发布 `latest-linux.yml`。保留旧版的分块文件，以便客户端从旧版本升级。
+
+发布验收应测试从旧版缓存增量下载、缓存缺失时完整下载、校验失败拒绝安装、多窗口未保存时阻止重启，以及手动恢复已推迟的安装。Mac 预览版只在访达中定位校验后的 ZIP。正式自动安装需要配置 Developer ID 签名和公证，再用两版真实签名包完成升级验证。

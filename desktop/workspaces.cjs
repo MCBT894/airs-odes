@@ -1,4 +1,4 @@
-const { BrowserWindow, Menu, WebContentsView, dialog, ipcMain, screen, shell } = require('electron');
+const { app, BrowserWindow, Menu, WebContentsView, dialog, ipcMain, screen, shell } = require('electron');
 const { randomUUID } = require('node:crypto');
 const { basename, join } = require('node:path');
 const { pdfPaths } = require('./pdf-association.cjs');
@@ -312,6 +312,43 @@ function registerWorkspaces(root) {
     tab.view.webContents.send('airs:preferences', panel);
   }
 
+  function downloads() {
+    const url = 'https://github.com/MCBT894/airs-odes/releases';
+    void shell.openExternal(url).catch(() => dialog.showErrorBox('无法打开下载页', '请在浏览器中打开 ' + url));
+  }
+
+  const checkUpdates = require('./updates.cjs').createUpdates({
+    updater: require('electron-updater').autoUpdater,
+    version: app.getVersion(), platform: process.platform, arch: process.arch,
+    downloads, reveal: path => shell.showItemInFolder(path),
+    blocked: () => [...readers.values()].filter(tab => tab.dirty || tab.busy || tab.file)
+      .map(tab => tab.name || 'PDF 工作台'),
+    async prompt(message, detail, buttons) {
+      const options = { message, detail, buttons, defaultId: 0, cancelId: buttons.length - 1, noLink: true };
+      const window = focusedWorkspace()?.window;
+      const result = await (window ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options));
+      return result.response;
+    },
+    async chooseZip(version) {
+      const result = await dialog.showOpenDialog({
+        title: '选择风雅颂 v' + version + ' 的原始 ZIP', properties: ['openFile'],
+        filters: [{ name: 'ZIP', extensions: ['zip'] }],
+      });
+      return result.filePaths[0];
+    },
+    progress(label, fraction) {
+      for (const { window, ready } of workspaces.values()) {
+        if (window.isDestroyed()) continue;
+        window.setProgressBar(label ? fraction ?? 2 : -1);
+        if (ready) window.webContents.send('airs:update-progress', label);
+      }
+    },
+  });
+  if (app.isPackaged) {
+    setTimeout(() => {
+      if (workspaces.size) void checkUpdates(true);
+    }, 12_000).unref();
+  }
   const template = require('./menu.cjs').applicationMenu(process.platform, {
     create,
     open: () => { void chooseFiles(focusedWorkspace() ?? create()).catch(console.error); },
@@ -322,10 +359,7 @@ function registerWorkspaces(root) {
       if (tab?.ready) tab.view.webContents.send('airs:page-action', action);
     },
     preferences: (panel) => showPreferences((focusedWorkspace() ?? create()).active, panel),
-    downloads: () => {
-      const url = 'https://github.com/MCBT894/airs-odes/releases';
-      void shell.openExternal(url).catch(() => dialog.showErrorBox('无法打开下载页', '请在浏览器中打开 ' + url));
-    },
+    downloads, checkUpdates,
   });
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 

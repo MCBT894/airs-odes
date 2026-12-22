@@ -6,6 +6,12 @@ const detach = document.getElementById('detach-window');
 let active;
 let drag;
 
+const updateProgress = document.getElementById('update-progress');
+api.onUpdateProgress(label => {
+  updateProgress.textContent = label;
+  updateProgress.hidden = !label;
+});
+
 api.onTabs(({ tabs, selected }) => {
   const focused = document.activeElement?.closest('[data-id]');
   const focusedClose = focused?.querySelector('.tab-close') === document.activeElement;

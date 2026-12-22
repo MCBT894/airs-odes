@@ -44,6 +44,7 @@ function applicationMenu(platform, actions) {
       { role: 'minimize' }, { role: 'zoom' }, ...(mac ? [{ role: 'front' }] : []),
     ] },
     { role: 'help', label: '帮助', submenu: [
+      { label: '检查更新…', click: () => actions.checkUpdates() },
       { label: '版本与下载…', click: actions.downloads },
       ...(mac ? [] : [separator, about]),
     ] },

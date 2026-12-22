@@ -7,6 +7,7 @@ for (const platform of ['darwin', 'win32', 'linux']) {
     const calls = [];
     const menu = applicationMenu(platform, {
       preferences: (panel) => calls.push(panel),
+      checkUpdates: () => calls.push('check'),
       downloads: () => calls.push('downloads'),
     });
     const app = menu.find(item => item.role === 'appMenu');
@@ -20,9 +21,10 @@ for (const platform of ['darwin', 'win32', 'linux']) {
     ai.click();
     items.find(item => item.label === '默认 PDF 阅读器…').click();
     const help = menu.find(item => item.role === 'help');
+    help.submenu.find(item => item.label === '检查更新…').click();
     help.submenu.find(item => item.label === '版本与下载…').click();
     assert.ok((app ?? help).submenu.some(item => item.role === 'about'));
-    assert.deepEqual(calls, ['ai', 'pdf', 'downloads']);
+    assert.deepEqual(calls, ['ai', 'pdf', 'check', 'downloads']);
   });
 }
 

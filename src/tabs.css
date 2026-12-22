@@ -16,3 +16,4 @@ button:disabled { opacity: .4; cursor: default; }
 .tab-close { flex: none; width: 24px; padding: 2px 0; margin-right: 2px; font-size: 16px; line-height: 1; }
 .detaching, .detaching .tab { cursor: grabbing; }
 #new-window, #detach-window { flex: none; padding: 5px 8px; }
+#update-progress { flex: none; padding: 0 8px; font-size: 12px; font-variant-numeric: tabular-nums; }

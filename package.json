@@ -1,6 +1,6 @@
 {
   "name": "airs-odes",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "风雅颂 · Airs & Odes, a local-first PDF reader",
   "author": "MCBT894",
   "license": "MIT",
@@ -19,6 +19,7 @@
     "package:mac-intel": "pnpm build && electron-builder --publish never --mac --x64",
     "preview": "vite preview --host 127.0.0.1"
   },
+  "dependencies": { "electron-updater": "6.8.11" },
   "devDependencies": {
     "@tesseract.js-data/chi_sim": "1.0.0",
     "@tesseract.js-data/eng": "1.0.0",
@@ -33,6 +34,7 @@
   "build": {
     "appId": "io.github.mcbt894.airsodes",
     "productName": "Airs & Odes",
+    "publish": { "provider": "github", "owner": "MCBT894", "repo": "airs-odes" },
     "icon": "public/brand/airs-odes.png",
     "artifactName": "airs-odes-${version}-${os}-${arch}.${ext}",
     "directories": { "output": "release" },
