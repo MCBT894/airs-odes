@@ -56,6 +56,7 @@ jobs:
           echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
 
   package:
+    name: Package ${{ matrix.name }} on ${{ matrix.os }}
     needs: plan
     strategy:
       fail-fast: false
@@ -104,8 +105,8 @@ jobs:
       - name: Check Mac architectures
         if: runner.os == 'macOS'
         run: |
-          lipo -verify_arch arm64 "release/mac-arm64/Airs & Odes.app/Contents/MacOS/Airs & Odes"
-          lipo -verify_arch x86_64 "release/mac/Airs & Odes.app/Contents/MacOS/Airs & Odes"
+          lipo "release/mac-arm64/Airs & Odes.app/Contents/MacOS/Airs & Odes" -verify_arch arm64
+          lipo "release/mac/Airs & Odes.app/Contents/MacOS/Airs & Odes" -verify_arch x86_64
       - uses: actions/upload-artifact@v6
         with:
           name: desktop-${{ matrix.name }}
