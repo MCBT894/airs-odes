@@ -28,8 +28,15 @@
 
 ## 发行流程
 
-CI 验证测试和前端构建。推送版本与 `package.json` 相符的 `v*` 标签时，`Desktop packages` 工作流会在三种操作系统全部打包成功后发布 GitHub 预发行版及 SHA-256 校验文件。也可在主分支手动运行工作流，填写已有的版本标签，从该标签重新打包和发布。标签留空时，仅在 Actions 中保存构建产物。
+在 GitHub Actions 中打开 [Desktop packages](https://github.com/MCBT894/airs-odes/actions/workflows/release.yml)。
+
+1. **试跑**。选择 `main`，点击 Run workflow，留空 `tag`。三种系统分别测试和打包，统一校验后只保存 Actions 构建产物。若默认的 `macos-26` 长时间排队，可以取消该次运行，改选 `macos-15`。
+2. **发布**。更新 `package.json` 的版本，按需在 `docs/releases/vX.Y.Z.md` 写入用户可读的更新要点。提交后推送对应的 `vX.Y.Z` 标签。也可在 `main` 手动运行并填写已有的未发布标签。打包使用标签指向的同一提交，发布脚本与更新要点来自所选工作流版本。工作流补充签名提示和 GitHub 自动生成的变更记录。
+3. **校验和上传**。先按应用内更新器的规则匹配安装包，检查版本、文件大小、SHA-512 和每个增量分块。生成 `SHA256SUMS.txt` 后，再将共 13 个文件上传至草稿。逐一比对 GitHub 返回的 SHA-256，确认标签仍指向原提交后才公开为预发行版。
+4. **恢复**。上传中断时，优先在原运行中选择 Re-run failed jobs，沿用已验证的构建产物。仅当草稿记录的提交、校验文件摘要和已上传文件均匹配时才补传缺失文件。若草稿有冲突或不完整的上传记录，先检查草稿与原构建产物。工作流不会自动删除冲突文件或覆盖已发布版本。
 
 从 v0.8.0 起，macOS 的 arm64、x64 在同一次打包中生成共用的 `latest-mac.yml`，两份 ZIP 均需发布对应的 `.blockmap`。Windows x64 需发布 NSIS 安装包、对应的 `.blockmap` 和 `latest.yml`。Linux x64 的 AppImage 含内嵌分块信息，另需发布 `latest-linux.yml`。保留旧版的分块文件，以便客户端从旧版本升级。
+
+本地复核时，将三个平台的文件（含两份 Mac DMG）和校验文件放在同一目录。以 v0.8.0 为例，运行 `pnpm release:check release/v0.8.0 0.8.0`。此命令只读本地文件，无需 GitHub 登录。
 
 发布验收应测试从旧版缓存增量下载、缓存缺失时完整下载、校验失败拒绝安装、多窗口未保存时阻止重启，以及手动恢复已推迟的安装。Mac 预览版只在访达中定位校验后的 ZIP。正式自动安装需要配置 Developer ID 签名和公证，再用两版真实签名包完成升级验证。

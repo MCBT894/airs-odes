@@ -3,43 +3,92 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing version tag to build and publish
+        description: Existing version tag to publish (leave empty for a build and verification only)
         type: string
         required: false
+      mac_runner:
+        description: macOS build runner
+        type: choice
+        default: macos-26
+        options: [macos-26, macos-15]
   push:
     tags: ['v*']
 
 permissions:
   contents: read
 
+concurrency:
+  group: desktop-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
 env:
-  RELEASE_TAG: ${{ inputs.tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
+  RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag || '' }}
 
 jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      commit: ${{ steps.source.outputs.commit }}
+      version: ${{ steps.source.outputs.version }}
+      tag: ${{ steps.source.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.sha }}
+          persist-credentials: false
+      - name: Pin build commit and validate version
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ -n "$RELEASE_TAG" ]]; then
+            [[ "$RELEASE_TAG" = "v$version" ]] || { echo "::error::Tag must be v$version"; exit 1; }
+            published=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --exclude-drafts --json tagName --jq '.[].tagName')
+            if grep -Fxq "$RELEASE_TAG" <<< "$published"; then
+              echo "::error::$RELEASE_TAG is already published"
+              exit 1
+            fi
+          fi
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+
   package:
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: macos-15
-            name: mac-arm64
-            args: --mac --arm64
+          - os: ${{ inputs.mac_runner || 'macos-26' }}
+            # Both architectures must share one latest-mac.yml.
+            name: mac
+            args: --mac --arm64 --x64
             files: |
               release/*.dmg
               release/*.zip
+              release/*.zip.blockmap
+              release/latest-mac.yml
           - os: windows-2025
             name: windows-x64
             args: --win --x64
-            files: release/*.exe
+            files: |
+              release/*.exe
+              release/*.exe.blockmap
+              release/latest.yml
           - os: ubuntu-24.04
             name: linux-x64
             args: --linux --x64 --config.linux.executableName=airs-odes --config.toolsets.appimage=1.0.3
-            files: release/*.AppImage
+            files: |
+              release/*.AppImage
+              release/latest-linux.yml
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
+          ref: ${{ needs.plan.outputs.commit }}
+          persist-credentials: false
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
@@ -49,34 +98,70 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
       - run: pnpm build
-      - if: env.RELEASE_TAG != ''
-        shell: bash
-        run: test "$RELEASE_TAG" = "v$(node -p "require('./package.json').version")"
       - run: pnpm exec electron-builder --publish never ${{ matrix.args }}
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Check Mac architectures
+        if: runner.os == 'macOS'
+        run: |
+          lipo -verify_arch arm64 "release/mac-arm64/Airs & Odes.app/Contents/MacOS/Airs & Odes"
+          lipo -verify_arch x86_64 "release/mac/Airs & Odes.app/Contents/MacOS/Airs & Odes"
       - uses: actions/upload-artifact@v6
         with:
-          name: ${{ matrix.name }}
+          name: desktop-${{ matrix.name }}
           path: ${{ matrix.files }}
+          compression-level: 0
+          if-no-files-found: error
+
+  verify:
+    needs: [plan, package]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - uses: pnpm/action-setup@v6
+        with:
+          cache: true
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: desktop-*
+          path: installers
+          merge-multiple: true
+      - run: node scripts/release-files.mjs installers "${{ needs.plan.outputs.version }}" SHA256SUMS.txt
+      - uses: actions/upload-artifact@v6
+        with:
+          name: desktop-checksums
+          path: SHA256SUMS.txt
           if-no-files-found: error
 
   publish-preview:
-    if: github.ref_type == 'tag' || inputs.tag != ''
-    needs: package
+    if: needs.plan.outputs.tag != ''
+    needs: [plan, verify]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            docs/releases
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
       - uses: actions/download-artifact@v7
         with:
+          pattern: desktop-*
           path: installers
           merge-multiple: true
-      - name: Publish preview
+      - name: Upload draft, compare GitHub digests and publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          cd installers
-          sha256sum -- * > SHA256SUMS.txt
-          gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --prerelease --generate-notes --notes "风雅颂早期预览版。macOS 和 Windows 安装包尚未进行正式代码签名。" *
+          BUILD_COMMIT: ${{ needs.plan.outputs.commit }}
+        run: node scripts/publish-preview.mjs installers "$RELEASE_TAG" "$BUILD_COMMIT"
