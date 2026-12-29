@@ -103,7 +103,7 @@ function createUpdates({ updater, version, platform, arch, prompt, progress, blo
     const { file, path, manualInstall, target } = pending;
     const message = '风雅颂 v' + target + ' 已下载';
     if (manualInstall) {
-      const answer = await prompt(message, '此 Mac 预览版需要手动安装。请先导出改动并退出风雅颂，然后解压 ZIP，将应用拖到「应用程序」替换旧版。',
+      const answer = await prompt(message, '此 Mac 预览版需要手动安装。请先保存改动并退出风雅颂，然后解压 ZIP，将应用拖到「应用程序」替换旧版。',
         ['在访达中显示', '稍后']);
       if (answer === 0) {
         await verifyFile(path, file);
@@ -113,7 +113,7 @@ function createUpdates({ updater, version, platform, arch, prompt, progress, blo
     }
     const documents = blocked();
     if (documents.length) {
-      await prompt('暂时无法重启', '请先导出未保存的改动，等待文档操作完成，再从「帮助 → 检查更新」继续安装。\n\n' +
+      await prompt('暂时无法重启', '请先保存改动，等待文档操作完成，再从「帮助 → 检查更新」继续安装。\n\n' +
         documents.join('\n'), ['知道了']);
       return;
     }

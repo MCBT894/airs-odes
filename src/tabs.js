@@ -30,7 +30,7 @@ api.onTabs(({ tabs, selected }) => {
     tab.setAttribute('aria-selected', String(id === active));
     tab.tabIndex = id === active ? 0 : -1;
     tab.textContent = (dirty ? '● ' : '') + label;
-    tab.title = dirty ? label + '（未导出改动）' : label;
+    tab.title = dirty ? label + '（未保存改动）' : label;
     tab.onclick = () => void api.select(id);
     tab.onpointerdown = (event) => {
       if (!name || event.button !== 0) return;

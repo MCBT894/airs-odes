@@ -24,7 +24,8 @@
         </optgroup>
       </select>
       <button id="export-md" type="button" data-doc>导出 Markdown</button>
-      <button id="save" type="button" class="primary" data-doc>导出副本</button>
+      <button id="export-copy" type="button" data-doc>导出副本</button>
+      <button id="save" type="button" class="primary" data-doc hidden>保存</button>
     </div>
   </header>
   <div class="toolbar" aria-label="阅读器工具">
@@ -337,7 +338,7 @@
         <div class="size-sheet"><div></div></div>
         <output id="size-result" aria-live="polite"></output>
       </div>
-      <p class="muted">内容等比缩放并居中，比例不同时留白。保留原始图像和文字。应用后可撤销，导出副本时写入。</p>
+      <p class="muted">内容等比缩放并居中，比例不同时留白。保留原始图像和文字。应用后可撤销，保存或导出副本时写入。</p>
       <div class="dialog-actions">
         <button type="button" id="size-cancel">取消</button>
         <button type="submit" class="primary" id="size-apply">应用</button>

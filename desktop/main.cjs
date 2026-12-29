@@ -1,5 +1,5 @@
 const { app, dialog, ipcMain, net, protocol } = require('electron');
-const { stat, writeFile } = require('node:fs/promises');
+const { writeFile } = require('node:fs/promises');
 const { resolve, sep } = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { registerAi } = require('./ai.cjs');
@@ -69,10 +69,9 @@ if (primary) app.whenReady().then(() => {
     if (url.hostname !== 'reader' || request.method !== 'GET') return new Response(null, { status: 404 });
     if (url.pathname.startsWith('/incoming-pdf/')) {
       const id = url.pathname.slice('/incoming-pdf/'.length);
-      const file = takePdf(id);
-      if (!file) return new Response(null, { status: 404 });
       try {
-        if (!(await stat(file)).isFile()) return new Response(null, { status: 404 });
+        const file = await takePdf(id);
+        if (!file) return new Response(null, { status: 404 });
         const response = await net.fetch(pathToFileURL(file).href);
         return new Response(response.body, {
           status: response.status, headers: { 'Content-Type': 'application/pdf', 'Cache-Control': 'no-store' },

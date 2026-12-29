@@ -3,6 +3,8 @@ const { randomUUID } = require('node:crypto');
 const { basename, join } = require('node:path');
 const { pdfPaths } = require('./pdf-association.cjs');
 
+const { pdfTarget, saveOriginal } = require('./pdf-save.cjs');
+
 const readerUrl = 'airs://reader/index.html';
 const tabsUrl = 'airs://reader/tabs.html';
 const tabHeight = 44;
@@ -89,7 +91,7 @@ function confirmClose(workspace, tabs, closingWindow = false) {
   if (!dirty && !busy) return true;
   const detail = tabs.filter((tab) => tab.dirty || tab.busy).map((tab) => tab.name).filter(Boolean).join('\n');
   return dialog.showMessageBoxSync(workspace.window, {
-    type: 'question', message: dirty ? '关闭前还有未导出的改动。' : '文档操作仍在进行。', detail,
+    type: 'question', message: dirty ? '关闭前还有未保存的改动。' : '文档操作仍在进行。', detail,
     buttons: ['继续阅读', closingWindow ? '关闭窗口' : '关闭标签页'], defaultId: 0, cancelId: 0,
   }) === 1;
 }
@@ -231,11 +233,12 @@ async function chooseFiles(workspace) {
   return !canceled && !workspace.window.isDestroyed() ? openFiles(workspace, pdfPaths(filePaths)) : 0;
 }
 
-function takePdf(id) {
+async function takePdf(id) {
   const file = incoming.get(id);
   if (!file?.delivered) return;
   incoming.delete(id);
-  return file.path;
+  file.tab.target = await pdfTarget(file.path);
+  return file.tab.target.path;
 }
 
 function registerWorkspaces(root) {
@@ -276,6 +279,7 @@ function registerWorkspaces(root) {
     incoming.delete(id);
     tab.file = undefined;
   });
+  ipcMain.handle('airs:save-pdf', (event, bytes) => saveOriginal(readerFor(event).target, bytes));
   ipcMain.handle('airs:choose-pdfs', (event) => chooseFiles(readerFor(event).workspace));
   ipcMain.handle('airs:drop-pdfs', (event, paths) => openFiles(readerFor(event).workspace, pdfPaths(paths)));
   ipcMain.handle('airs:copy-pages', (event, copied) => {

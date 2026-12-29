@@ -16,6 +16,7 @@ function applicationMenu(platform, actions) {
     { label: '文件', submenu: [
       { label: '新建窗口', accelerator: 'CommandOrControl+N', click: actions.create },
       { label: '打开 PDF…', accelerator: 'CommandOrControl+O', click: actions.open },
+      { label: '保存', accelerator: 'CommandOrControl+S', click: () => actions.page('save') },
       separator,
       { label: '关闭标签页', accelerator: 'CommandOrControl+W', click: actions.closeTab },
       { label: '关闭窗口', accelerator: 'CommandOrControl+Shift+W', click: actions.closeWindow },

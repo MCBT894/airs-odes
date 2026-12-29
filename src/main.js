@@ -19,7 +19,7 @@ import ocrFontUrl from './assets/ocr-glyphless.ttf?url&no-inline';
 const byId = (id) => document.getElementById(id);
 const ui = Object.fromEntries([
   'filename', 'dirty', 'file', 'pages', 'page-count', 'stage', 'welcome', 'document',
-  'status', 'page-number', 'previous', 'next', 'save', 'rotate', 'move-up', 'move-down', 'zoom-in',
+  'status', 'page-number', 'previous', 'next', 'save', 'export-copy', 'rotate', 'move-up', 'move-down', 'zoom-in',
   'zoom-out', 'fit', 'language', 'recognize', 'ocr-label', 'ocr-result', 'export-text', 'notes',
   'note-dialog', 'note-text', 'releases', 'annotation-tools', 'highlight-tools', 'recognize-all', 'export-md',
   'ocr-dialog', 'ocr-dialog-title', 'ocr-progress', 'ocr-progress-state', 'ocr-progress-details',
@@ -165,7 +165,7 @@ function controls() {
   ui.rotate.disabled = ui['page-size'].disabled = !count || pageBusy();
   ui['undo-page'].disabled = !state.source?.undo.length || pageBusy();
   ui['redo-page'].disabled = !state.source?.redo.length || pageBusy();
-  for (const id of ['recognize', 'recognize-all', 'language', 'save', 'export-md', 'web-edit']) {
+  for (const id of ['recognize', 'recognize-all', 'language', 'save', 'export-copy', 'export-md', 'web-edit']) {
     ui[id].disabled = !count || pageBusy();
   }
   organizer.sync(current()?.number, pageBusy(), clipboardSize);
@@ -670,7 +670,7 @@ function goTo(index, point, center = false) {
 
 async function openFile(file) {
   if (!file || pageBusy() || document.querySelector('dialog[open]')) return;
-  if (state.dirty && !window.confirm('另开文档会舍弃尚未导出的改动。继续打开？')) return;
+  if (state.dirty && !window.confirm('另开文档会舍弃尚未保存的改动。继续打开？')) return;
   state.editing = true;
   controls();
   let task;
@@ -796,7 +796,7 @@ function applySizes(changes) {
     else delete page.size;
   }
   refreshPageLayout();
-  status('已调整 ' + changes.size + ' 页的尺寸 · 导出副本以保存');
+  status('已调整 ' + changes.size + ' 页的尺寸 · 可保存或导出副本');
 }
 
 async function pageAction(action) {
@@ -804,6 +804,7 @@ async function pageAction(action) {
   const source = state.source;
   if (!source) return status('请先打开 PDF');
   if (pageBusy()) return status('请等待当前操作完成');
+  if (action === 'save') return savePdf(undefined, true);
   if (action === 'organize') return showInspector('organizer');
   if (action === 'clean-scan' || action === 'split-spreads') return showOptimization(action);
   if (action === 'undo' || action === 'redo') return restorePages(action);
@@ -1138,9 +1139,13 @@ function download(data, type, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-ui.save.onclick = () => savePdf();
+ui.save.hidden = !desktop;
+ui.save.title = desktop?.pdfGuide.platform === 'darwin' ? '保存到原文件 (⌘S)' : '保存到原文件 (Ctrl+S)';
+ui.save.onclick = () => pageAction('save');
+ui['export-copy'].onclick = () => savePdf();
 
-async function savePdf(selected) {
+async function savePdf(selected, overwrite = false) {
+  if (overwrite && !state.dirty) return status('没有未保存的改动');
   const source = state.source;
   state.saving = true;
   controls();
@@ -1155,18 +1160,19 @@ async function savePdf(selected) {
     const contents = !selected && snapshot === source.originalState ? source.bytes
       : await exportPdf(source.bytes, layout, annotations, ocr, fontBytes, outline, annotationEdits);
     const name = source.name.replace(/\.pdf$/i, '') + (selected ? ' - 提取页面.pdf' : ' - 风雅颂.pdf');
-    if (window.airsDesktop) {
-      if (await window.airsDesktop.exportFile(name, contents, 'pdf')) {
-        if (!selected) source.savedState = snapshot;
-        updateDirty();
-        status('已保存 PDF 副本');
-      }
+    if (overwrite) {
+      await desktop.savePdf(contents);
+      source.savedState = snapshot;
+      updateDirty();
+      status(state.dirty ? '已保存 PDF，仍有新的改动待保存' : '已保存到原文件');
+    } else if (desktop) {
+      if (await desktop.exportFile(name, contents, 'pdf')) status('已保存 PDF 副本');
     } else {
       download(contents, 'application/pdf', name);
       status('已请求下载 PDF 副本');
     }
   } catch (error) {
-    status('无法导出 PDF。' + error.message);
+    status(overwrite ? '保存失败，请导出副本。' + error.message : '无法导出 PDF。' + error.message);
   } finally {
     state.saving = false;
     controls();
